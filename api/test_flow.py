@@ -80,6 +80,14 @@ class FlowTests(TestCase):
         self.assertEqual(self.call("delete", "user/delete-account", token=tok)[0], 204)
         self.assertEqual(User.objects.count(), 0)
 
+    def test_mobile_formats_accepted(self):
+        _, c = self.call("post", "consent", {"policy_version": "1", "granted": True})
+        for m in ("0300 1234567", "0300-1234567", "+92 300 1234567", "923001234567", "00923001234567"):
+            s, r = self.call("post", "auth/verify-cnic", {"consent_id": c["consent_id"], "cnic": "3520212345671", "mobile": m})
+            self.assertEqual(s, 200, m)
+        s, r = self.call("post", "auth/verify-cnic", {"consent_id": c["consent_id"], "cnic": "3520212345671", "mobile": "12345"})
+        self.assertEqual((s, "mobile" in r["fields"]), (422, True))
+
     def test_name_mismatch_goes_to_review(self):
         tok = self.login("3520255555551")  # Usman claims Ali's matric roll
         s, r = self.fetch(tok, roll=123456)

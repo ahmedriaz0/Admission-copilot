@@ -35,6 +35,15 @@ NADRA = {
 }
 LEVEL_CLASS = {"matric_10": 10, "inter_1": 11, "inter_2": 12}
 CNIC_RE, MOBILE_RE = re.compile(r"^\d{13}$"), re.compile(r"^03\d{9}$")
+
+
+def normalize_mobile(raw):
+    """0300-1234567, 0300 1234567, +92 300 1234567, 00923001234567 and 923001234567 all become 03001234567."""
+    d = re.sub(r"[\s\-()]", "", str(raw))
+    d = re.sub(r"^(\+92|0092|92)", "0", d)
+    return d if MOBILE_RE.match(d) else None
+
+
 DISCLAIMER = "An estimate from past data, not a guarantee of admission."
 
 
@@ -99,7 +108,8 @@ def consent(request):
     c = ConsentLog.objects.create(kind="data_processing", granted=True, policy_version=b["policy_version"])
     g = b.get("guardian")
     if g:
-        if not (CNIC_RE.match(g.get("cnic", "")) and MOBILE_RE.match(g.get("mobile", ""))):
+        g["mobile"] = normalize_mobile(g.get("mobile", ""))
+        if not (CNIC_RE.match(g.get("cnic", "")) and g["mobile"]):
             raise ApiError(422, "invalid", "Validation failed.", fields={"guardian": ["Valid CNIC and mobile required."]})
         ConsentLog.objects.create(kind="guardian", granted=True, policy_version=b["policy_version"],
                                   guardian_cnic_enc=g["cnic"], guardian_mobile_enc=g["mobile"])
@@ -125,8 +135,10 @@ def verify_cnic(request):
     b = request.json
     need(b, "consent_id", "cnic", "mobile")
     cnic = str(b["cnic"]).replace("-", "")
-    if not CNIC_RE.match(cnic) or not MOBILE_RE.match(str(b["mobile"])):
-        raise ApiError(422, "invalid", "Validation failed.", fields={"cnic": ["Must be 13 digits."], "mobile": ["Format 03XXXXXXXXX."]})
+    mobile = normalize_mobile(b["mobile"])
+    bad = {k: [m] for k, ok, m in (("cnic", CNIC_RE.match(cnic), "Must be 13 digits."), ("mobile", mobile, "Use a Pakistani mobile like 0300 1234567 or +92 300 1234567.")) if not ok}
+    if bad:
+        raise ApiError(422, "invalid", "Please fix the highlighted details.", fields=bad)
     consent_row = ConsentLog.objects.filter(pk=b["consent_id"], granted=True).first()
     if not consent_row:
         raise ApiError(403, "forbidden", "Consent is required before verification.")
@@ -139,7 +151,7 @@ def verify_cnic(request):
         VerificationAttempt.objects.create(cnic_hash=h, succeeded=False)
         raise ApiError(403, "verification_failed", "Check the number or contact support.", attempts_left=2 - fails)
     VerificationAttempt.objects.create(cnic_hash=h, succeeded=True)
-    ch, code = _send_otp(h, b["mobile"], consent_row)
+    ch, code = _send_otp(h, mobile, consent_row)
     out = {"challenge_id": ch.id, "otp_expires_in": 300}
     if settings.SHOW_DEV_OTP:
         out["dev_otp"] = code  # stands in for the SMS gateway
