@@ -11,7 +11,7 @@
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
 header{background:var(--ink);color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-header b{font-size:1.15rem;letter-spacing:.2px}
+header b{font-size:1.25rem;letter-spacing:.2px}
 header span{color:#b8c2d3;font-size:.9rem}
 .demo{background:#fff6d6;color:#5c4400;border-bottom:1px solid #ecd98a;padding:8px 20px;font-size:.9rem}
 main{max-width:980px;margin:0 auto;padding:20px 16px 80px}
@@ -20,8 +20,8 @@ main{max-width:980px;margin:0 auto;padding:20px 16px 80px}
 .progress i.done{background:var(--brand)}
 .progress i.now{background:var(--brand);opacity:.55}
 .stepline{color:var(--muted);font-size:.9rem;margin-bottom:4px}
-h1{font-size:1.6rem;margin:0 0 6px}
-h2{font-size:1.15rem;margin:22px 0 8px}
+h1{font-size:2rem;line-height:1.2;margin:0 0 8px}
+h2{font-size:1.25rem;line-height:1.3;margin:24px 0 8px}
 p.lead{margin:0 0 18px;color:var(--muted)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:14px}
 label{display:block;font-weight:600;margin:12px 0 4px}
@@ -38,7 +38,7 @@ button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid transparen
 .actions{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
 .err{background:var(--unlikely-bg);color:var(--unlikely);border:1px solid #efbcbc;border-radius:8px;padding:10px 12px;margin:12px 0}
 .note{background:var(--brand-soft);border:1px solid #bfe0dc;border-radius:8px;padding:10px 12px;margin:12px 0}
-.hint{color:var(--muted);font-size:.9rem}
+.hint{color:var(--muted);font-size:.875rem}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1px solid #b9c1ce;background:#fff;border-radius:999px;padding:8px 14px;font-weight:500}
 .chip.on{background:var(--brand);border-color:var(--brand);color:#fff}
@@ -162,7 +162,7 @@ ${nav(4, "Continue", "interests")}`,
   S.progs = r.data || []; save();
   if (!S.progs.length) return `<h1>No programs found</h1><div class="card">None of the selected universities has a program you're eligible for. Go back and choose different universities or fields.</div>${nav(6, "Back to universities", "go6")}`;
   return `<h1>Programs you can apply to</h1><p class="lead">Only programs that match your group and fields. Unaccredited programs carry a warning and are never recommended.</p>
-${S.progs.map(p => `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b style="font-size:1.1rem">${esc(p.name)}</b><br><span class="hint">${esc(p.university)}</span></div>
+${S.progs.map(p => `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b style="font-size:1.25rem">${esc(p.name)}</b><br><span class="hint">${esc(p.university)}</span></div>
 <div>${p.accreditation.status === "accredited" ? `<span class="pill safe">${esc(p.accreditation.body)} accredited</span>` : p.accreditation.status === "not_accredited" ? `<span class="pill unlikely">Not accredited</span>` : `<span class="pill gray">HEC recognised</span>`}</div></div>
 ${p.warning ? `<div class="err">${esc(p.warning)}</div>` : ""}
 <div class="grid2"><dl class="kv"><dt>Needs</dt><dd>${p.eligibility.required_groups.length ? esc(p.eligibility.required_groups.join(" or ")) : "Any group"}</dd>
