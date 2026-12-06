@@ -93,6 +93,7 @@ class FlowTests(TestCase):
         s, r = self.fetch(tok, roll=123456)
         self.assertEqual((s, r["code"]), (422, "name_mismatch"))
 
+    @override_settings(LOCKOUT_ENABLED=True)
     def test_preconditions(self):
         self.assertEqual(self.call("get", "recommendations")[0], 401)
         self.assertEqual(self.call("post", "consent", {"policy_version": "1", "granted": False})[0], 422)

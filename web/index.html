@@ -91,7 +91,7 @@ async function api(method, path, body, query) {
   if (res.status === 401 && S.token) { S.token = null; S.step = 1; save(); render(); }
   return {ok: res.ok, status: res.status, data};
 }
-const errBox = r => r.data ? `<div class="err" role="alert"><b>${esc(r.data.message)}</b>${r.data.attempts_left != null ? ` Attempts left: ${r.data.attempts_left}.` : ""}${r.data.fields ? "<br>" + Object.values(r.data.fields).flat().map(esc).join("<br>") : ""}</div>` : `<div class="err" role="alert">Something went wrong.</div>`;
+const errBox = r => r.data ? `<div class="err" role="alert"><b>${esc(r.data.message)}</b>${r.data.fields ? "<br>" + Object.values(r.data.fields).flat().map(esc).join("<br>") : ""}</div>` : `<div class="err" role="alert">Something went wrong.</div>`;
 const showErr = html => { $("#msg").innerHTML = html; };
 const go = n => { S.step = n; save(); render(); window.scrollTo(0, 0); };
 const pct = v => v == null ? "–" : v + "%";

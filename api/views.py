@@ -145,11 +145,11 @@ def verify_cnic(request):
     h = lookup_hash(cnic)
     recent = VerificationAttempt.objects.filter(cnic_hash=h, succeeded=False, created_at__gte=timezone.now() - timedelta(minutes=30))
     fails = recent.count()
-    if fails >= 3:
+    if settings.LOCKOUT_ENABLED and fails >= 3:
         raise ApiError(403, "locked", "Too many failed attempts. Try again in 30 minutes.", attempts_left=0)
     if cnic not in NADRA:
         VerificationAttempt.objects.create(cnic_hash=h, succeeded=False)
-        raise ApiError(403, "verification_failed", "Check the number or contact support.", attempts_left=2 - fails)
+        raise ApiError(403, "verification_failed", "Check the number or contact support.", **({"attempts_left": 2 - fails} if settings.LOCKOUT_ENABLED else {}))
     VerificationAttempt.objects.create(cnic_hash=h, succeeded=True)
     ch, code = _send_otp(h, mobile, consent_row)
     out = {"challenge_id": ch.id, "otp_expires_in": 300}

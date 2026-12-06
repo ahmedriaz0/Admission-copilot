@@ -9,6 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key")
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 SHOW_DEV_OTP = os.environ.get("SHOW_DEV_OTP", "1" if DEBUG else "0") == "1"  # stands in for an SMS gateway
+LOCKOUT_ENABLED = os.environ.get("LOCKOUT_ENABLED", "0" if DEBUG else "1") == "1"  # E1: 3 failed CNIC tries, then 30 minutes
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
 # 32 random bytes, base64. Used for AES-256-GCM field encryption and HMAC lookup hashes.
