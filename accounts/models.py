@@ -45,7 +45,8 @@ class ConsentLog(models.Model):
         DATA_PROCESSING = "data_processing"
         GUARDIAN = "guardian"
 
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="consents")
+    # null until the account exists: consent is recorded at step 1, before CNIC verification
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="consents", null=True, blank=True)
     kind = models.CharField(max_length=20, choices=Kind)
     granted = models.BooleanField()
     policy_version = models.CharField(max_length=20)
@@ -59,6 +60,9 @@ class OtpChallenge(models.Model):
     """One OTP send. The code is stored hashed. Resend rules (E6: 60s gap, max 3) are enforced from these rows."""
 
     target_hash = models.CharField(max_length=64, db_index=True)  # lookup_hash(mobile)
+    cnic_hash = models.CharField(max_length=64, blank=True)  # which pending signup this code belongs to
+    mobile_enc = EncryptedTextField(null=True, blank=True)
+    consent = models.ForeignKey(ConsentLog, on_delete=models.SET_NULL, null=True, blank=True)
     purpose = models.CharField(max_length=20)  # "student" | "guardian"
     code_hash = models.CharField(max_length=64)
     sent_count = models.PositiveSmallIntegerField(default=1)

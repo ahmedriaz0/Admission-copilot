@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admission Copilot</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--ink:#16202e;--muted:#5b6678;--line:#dfe3ea;--bg:#f5f6f8;--card:#fff;--brand:#0b6b63;--brand-ink:#fff;--brand-soft:#e3f3f1;
+--safe:#14733a;--safe-bg:#e1f4e8;--likely:#1a56a8;--likely-bg:#e2edfb;--reach:#8a5300;--reach-bg:#fdf0d5;--unlikely:#a32020;--unlikely-bg:#fbe4e4;--radius:12px}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--ink);color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header b{font-size:1.15rem;letter-spacing:.2px}
+header span{color:#b8c2d3;font-size:.9rem}
+.demo{background:#fff6d6;color:#5c4400;border-bottom:1px solid #ecd98a;padding:8px 20px;font-size:.9rem}
+main{max-width:980px;margin:0 auto;padding:20px 16px 80px}
+.progress{display:flex;gap:6px;margin:4px 0 18px;flex-wrap:wrap}
+.progress i{flex:1;min-width:18px;height:6px;border-radius:3px;background:var(--line)}
+.progress i.done{background:var(--brand)}
+.progress i.now{background:var(--brand);opacity:.55}
+.stepline{color:var(--muted);font-size:.9rem;margin-bottom:4px}
+h1{font-size:1.6rem;margin:0 0 6px}
+h2{font-size:1.15rem;margin:22px 0 8px}
+p.lead{margin:0 0 18px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:14px}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input[type=text],input[type=number],input[type=tel],select,textarea{width:100%;padding:10px 12px;border:1px solid #b9c1ce;border-radius:8px;font:inherit;background:#fff}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid #7cc4bd;outline-offset:1px}
+.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:10px 0}
+.check input{margin-top:5px;width:18px;height:18px;flex:none}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid transparent;padding:10px 18px;font-weight:600}
+.primary{background:var(--brand);color:var(--brand-ink)}
+.primary:disabled{background:#9db8b5;cursor:not-allowed}
+.ghost{background:#fff;border-color:#b9c1ce;color:var(--ink)}
+.link{background:none;border:0;color:var(--brand);padding:2px 4px;text-decoration:underline;font-weight:600}
+.actions{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+.err{background:var(--unlikely-bg);color:var(--unlikely);border:1px solid #efbcbc;border-radius:8px;padding:10px 12px;margin:12px 0}
+.note{background:var(--brand-soft);border:1px solid #bfe0dc;border-radius:8px;padding:10px 12px;margin:12px 0}
+.hint{color:var(--muted);font-size:.9rem}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid #b9c1ce;background:#fff;border-radius:999px;padding:8px 14px;font-weight:500}
+.chip.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:.82rem;font-weight:700;white-space:nowrap}
+.safe{background:var(--safe-bg);color:var(--safe)}.likely{background:var(--likely-bg);color:var(--likely)}
+.reach{background:var(--reach-bg);color:var(--reach)}.unlikely{background:var(--unlikely-bg);color:var(--unlikely)}
+.gray{background:#eceff3;color:#3c4656}
+.grid2{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:8px 0}
+.kv dt{color:var(--muted)}.kv dd{margin:0;font-weight:600}
+.bar{position:relative;height:10px;background:#e8ebf0;border-radius:5px;min-width:120px}
+.bar span{position:absolute;top:0;bottom:0;background:var(--brand);border-radius:5px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.85rem;color:var(--muted);font-weight:600}
+.tablewrap{overflow-x:auto}
+.sel{outline:2px solid var(--brand)}
+dialog{border:0;border-radius:var(--radius);padding:22px;max-width:640px;width:calc(100% - 28px);box-shadow:0 20px 60px #0005}
+dialog::backdrop{background:#0008}
+.spin{color:var(--muted);padding:30px;text-align:center}
+@media print{header,.demo,.progress,.actions,.noprint{display:none!important}body{background:#fff}.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><b>Admission Copilot</b><span>Honest admission guidance for Pakistani students</span></header>
+<div class="demo"><b>Demo data.</b> Universities, merits and fees are illustrative placeholders, not official figures. Identity (NADRA), SMS and the gazette database are simulated.</div>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const FIELDS = {engineering:"Engineering",medical_allied:"Medical & Allied Health",computing_it:"Computing & IT",business_commerce:"Business & Commerce",natural_sciences:"Natural Sciences",social_sciences:"Social Sciences",arts_humanities:"Arts & Humanities",law:"Law",agriculture:"Agriculture"};
+const BOARDS = ["BISE Lahore","BISE Faisalabad","BISE Multan","BISE Rawalpindi","BISE Gujranwala","BISE Sargodha","BISE Bahawalpur","BISE Sahiwal","BISE DG Khan"];
+const DEMO = {
+  ali:   {label:"Ali Raza (ICS)", cnic:"3520212345671", rolls:[123456,654321,765432]},
+  sara:  {label:"Sara Khan (Pre-Medical, Part-II awaited)", cnic:"3520298765431", rolls:[223344,334455,""]},
+  usman: {label:"Usman Tariq (Pre-Engineering)", cnic:"3520255555551", rolls:[888111,888222,888333]},
+};
+const CATS = {safe:"Safe",likely:"Likely",reach:"Reach",unlikely:"Unlikely"};
+const STEPS = ["Consent","Identity","Results","Confirm marks","Interests","Universities","Entry tests","Programs","Chances","Guidance","Report"];
+
+let S = JSON.parse(sessionStorage.getItem("S") || "null") || {step:1, token:null, unis:[], eligible:[], progIds:[], shortlist:[], error:null};
+const save = () => sessionStorage.setItem("S", JSON.stringify(S));
+
+async function api(method, path, body, query) {
+  const url = "/api/v1/" + path + (query ? "?" + new URLSearchParams(query) : "");
+  const res = await fetch(url, {method, headers: {"Content-Type":"application/json", ...(S.token ? {Authorization:"Bearer " + S.token} : {})}, body: body ? JSON.stringify(body) : undefined});
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (res.status === 401 && S.token) { S.token = null; S.step = 1; save(); render(); }
+  return {ok: res.ok, status: res.status, data};
+}
+const errBox = r => r.data ? `<div class="err" role="alert"><b>${esc(r.data.message)}</b>${r.data.attempts_left != null ? ` Attempts left: ${r.data.attempts_left}.` : ""}${r.data.fields ? "<br>" + Object.values(r.data.fields).flat().map(esc).join("<br>") : ""}</div>` : `<div class="err" role="alert">Something went wrong.</div>`;
+const showErr = html => { $("#msg").innerHTML = html; };
+const go = n => { S.step = n; save(); render(); window.scrollTo(0, 0); };
+const pct = v => v == null ? "–" : v + "%";
+const catPill = c => c ? `<span class="pill ${c}">${CATS[c]}</span>` : "";
+const money = v => v == null ? "–" : "Rs " + Number(v).toLocaleString();
+const nav = (back, nextLabel, nextAct, extra = "") => `<div class="actions">${back ? `<button class="ghost" data-act="go" data-n="${back}">Back</button>` : ""}<button class="primary" data-act="${nextAct}" id="next">${nextLabel}</button>${extra}</div>`;
+
+/* ---------- steps ---------- */
+const steps = {
+1: () => `<h1>Welcome</h1><p class="lead">We help you choose a university program after Intermediate, with honest chances, and apply with less effort.</p>
+<div class="card"><h2 style="margin-top:0">What we use</h2>
+<p>Your CNIC and mobile number (to verify you), your board and roll numbers (to find your official results), your interests and your university choices. Everything else is fetched or calculated. Your marks come from the official gazette and cannot be edited. You can delete your data at any time.</p>
+<label class="check"><input type="checkbox" id="consent"> <span>I agree that Admission Copilot may fetch my identity and board result data for this purpose.</span></label>
+<label class="check"><input type="checkbox" id="minor"> <span>I am under 18 (a parent or guardian must also consent).</span></label>
+<div id="guardian" hidden class="row"><div><label for="gcnic">Guardian CNIC</label><input type="text" id="gcnic" inputmode="numeric" placeholder="3520298765431"></div><div><label for="gmob">Guardian mobile</label><input type="tel" id="gmob" placeholder="03001112222"></div></div>
+<div id="msg"></div></div>${nav(0, "Get started", "consent")}`,
+
+2: () => `<h1>Verify who you are</h1><p class="lead">We confirm your CNIC (or B-Form) and send a code to your mobile.</p>
+<div class="card" id="idcard">${S.challenge ? otpForm() : idForm()}<div id="msg"></div></div>`,
+
+3: () => `<h1>Find your results</h1><p class="lead">Enter only your board and roll numbers. We match them to the official gazette and to your verified name.</p>
+<div class="card">${[["matric_10","Matric (10th)",0],["inter_1","Intermediate Part-I",1],["inter_2","Intermediate Part-II",2]].map(([lv,t,i]) => `
+<h2 style="margin-top:${i?18:0}px">${t}</h2><div class="row" data-level="${lv}">
+<div><label>Board</label><select class="board">${BOARDS.map(b => `<option>${b}</option>`).join("")}</select></div>
+<div><label>Roll number</label><input type="number" class="roll" inputmode="numeric"></div>
+<div><label>Year</label><input type="number" class="year" value="${[2024,2025,2026][i]}"></div></div>
+${lv === "inter_2" ? `<label class="check"><input type="checkbox" id="await"> <span>My Part-II result has not been announced yet. We will use Part-I and label chances "provisional".</span></label>` : ""}`).join("")}
+<p class="hint">Demo: fill with <button class="link" data-act="fillrolls">my demo roll numbers</button> or <button class="link" data-act="fillwrong">another student's roll (to see a name mismatch)</button>.</p>
+<div id="msg"></div></div>${nav(2, "Find my results", "fetch")}`,
+
+4: async () => {
+  const me = (await api("GET", "me")).data; S.me = me; save();
+  const r = Object.fromEntries(me.results.map(x => [x.level, x]));
+  const row = (t, x) => `<tr><td>${t}</td><td>${x ? esc(x.board) + " · roll " + x.roll_number + " · " + x.year : "–"}</td><td>${x ? x.marks_obtained + " / " + x.marks_total : "Awaited"}</td><td>${x ? pct(x.percentage) : ""}</td></tr>`;
+  return `<h1>Is this you?</h1><p class="lead">Marks come straight from the gazette. You can't edit them, which keeps every application honest.</p>
+<div class="card"><dl class="kv"><dt>Name</dt><dd>${esc(me.profile.full_name)}</dd><dt>Father's name</dt><dd>${esc(me.profile.father_name)}</dd><dt>Intermediate group</dt><dd>${esc(me.percentages.group)}</dd></dl>
+<div class="tablewrap"><table><thead><tr><th>Exam</th><th>Record</th><th>Marks</th><th>%</th></tr></thead><tbody>${row("Matric", r.matric_10)}${row("Part-I", r.inter_1)}${row("Part-II", r.inter_2)}</tbody></table></div>
+${me.percentages.provisional ? `<div class="note"><b>Provisional.</b> Part-II is awaited, so chances use Part-I and will be labelled provisional.</div>` : ""}
+<div id="flag" hidden><label for="flagnote">What looks wrong?</label><textarea id="flagnote" rows="2"></textarea><div class="actions"><button class="primary" data-act="sendflag">Send for review</button></div></div><div id="msg"></div></div>
+<div class="actions"><button class="ghost" data-act="go" data-n="3">Back</button><button class="primary" data-act="confirm">Yes, this is correct</button><button class="ghost" data-act="flag">Something is wrong</button></div>`;
+},
+
+5: () => `<h1>What interests you?</h1><p class="lead">Pick one or more fields. We only show fields you are eligible for and explain any we hide.</p>
+<div class="card"><div class="chips" id="fieldchips">${Object.entries(FIELDS).map(([k, v]) => `<button class="chip ${(S.me?.profile.interest_fields || []).includes(k) ? "on" : ""}" data-act="chip" data-k="${k}" aria-pressed="${(S.me?.profile.interest_fields || []).includes(k)}">${v}</button>`).join("")}</div><div id="msg"></div></div>
+${nav(4, "Continue", "interests")}`,
+
+6: async () => {
+  const q = {fields: S.eligible.join(",")};
+  const sec = S.sector; if (sec) q.sector = sec;
+  const r = await api("GET", "universities", null, q);
+  const list = r.data || [];
+  return `<h1>Choose universities</h1><p class="lead">Select up to 10. Showing universities with programs you're eligible for in ${S.eligible.map(f => FIELDS[f]).join(", ")}.</p>
+<div class="card"><div class="row"><div><label for="f-sector">Sector</label><select id="f-sector" data-act="refilter"><option value="">Public and private</option><option value="public" ${sec==="public"?"selected":""}>Public</option><option value="private" ${sec==="private"?"selected":""}>Private</option></select></div></div></div>
+<div class="grid2">${list.map(u => `<label class="card check" style="margin:0;cursor:pointer"><input type="checkbox" class="uni" value="${u.id}" ${S.unis.includes(u.id) ? "checked" : ""}><span><b>${esc(u.name)}</b><br><span class="hint">${esc(u.city)} · ${u.sector} · ${u.hostel_available ? "hostel" : "no hostel"} · HEC ${u.hec_recognised ? "recognised" : "not recognised"}<br>Checked ${esc(u.last_verified_date)} · <a href="${esc(u.source_url)}" target="_blank" rel="noopener">source</a></span></span></label>`).join("") || `<div class="card">No universities match.</div>`}</div><div id="msg"></div>${nav(5, "Continue", "unis")}`;
+},
+
+7: async () => {
+  const r = await api("GET", "programs/explore", null, {university_ids: S.unis.join(","), fields: S.eligible.join(",")});
+  S.progs = r.data || []; save();
+  const tests = [...new Set(S.progs.map(p => p.required_test).filter(Boolean))];
+  const have = Object.fromEntries((S.me?.entry_tests || []).map(t => [t.test_name, t]));
+  return `<h1>Entry tests</h1><p class="lead">${tests.length ? "Your chosen programs use these tests. Enter a score if you have one. Without it we show an estimate and label it clearly." : "None of your chosen programs needs an entry test."}</p>
+<div class="card">${tests.map(t => `<div class="row" data-test="${esc(t)}" style="align-items:end"><div><label>Test</label><b>${esc(t)}</b></div><div><label>Year</label><input type="number" class="ty" value="${have[t]?.year || 2026}"></div><div><label>Score</label><input type="number" class="ts" value="${have[t]?.score ?? ""}" min="0" step="any"></div><div><label>Out of</label><input type="number" class="tt" value="${have[t]?.total ?? 100}" min="1"></div></div>`).join("") || "<p>Nothing to enter.</p>"}<div id="msg"></div></div>${nav(6, "Continue", "tests")}`;
+},
+
+8: async () => {
+  const r = await api("GET", "programs/explore", null, {university_ids: S.unis.join(","), fields: S.eligible.join(",")});
+  S.progs = r.data || []; save();
+  if (!S.progs.length) return `<h1>No programs found</h1><div class="card">None of the selected universities has a program you're eligible for. Go back and choose different universities or fields.</div>${nav(6, "Back to universities", "go6")}`;
+  return `<h1>Programs you can apply to</h1><p class="lead">Only programs that match your group and fields. Unaccredited programs carry a warning and are never recommended.</p>
+${S.progs.map(p => `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b style="font-size:1.1rem">${esc(p.name)}</b><br><span class="hint">${esc(p.university)}</span></div>
+<div>${p.accreditation.status === "accredited" ? `<span class="pill safe">${esc(p.accreditation.body)} accredited</span>` : p.accreditation.status === "not_accredited" ? `<span class="pill unlikely">Not accredited</span>` : `<span class="pill gray">HEC recognised</span>`}</div></div>
+${p.warning ? `<div class="err">${esc(p.warning)}</div>` : ""}
+<div class="grid2"><dl class="kv"><dt>Needs</dt><dd>${p.eligibility.required_groups.length ? esc(p.eligibility.required_groups.join(" or ")) : "Any group"}</dd>
+<dt>Merit formula</dt><dd>Matric ${p.merit_formula.matric * 100}% + Inter ${p.merit_formula.inter * 100}%${p.merit_formula.test ? ` + ${esc(p.required_test)} ${p.merit_formula.test * 100}%` : ""}</dd>
+<dt>Your aggregate</dt><dd>${pct(p.aggregate)} ${p.test_status === "pending" ? `<span class="pill reach">estimate: ${esc(p.required_test)} pending</span>` : ""}</dd>
+<dt>Past closing merit</dt><dd>${p.past_merits.map(m => `${m.year}: ${m.closing_merit}%`).join(" · ")}</dd></dl>
+<dl class="kv"><dt>Fees</dt><dd>${money(p.fees.admission)} admission · ${money(p.fees.per_semester)} / semester${p.fees.hostel ? ` · ${money(p.fees.hostel)} hostel` : ""}</dd><dt>Seats</dt><dd>${p.seats ?? "–"}</dd><dt>Deadline</dt><dd>${esc(p.deadline || "–")}</dd><dt>Source</dt><dd><a href="${esc(p.source_url)}" target="_blank" rel="noopener">official page</a> · checked ${esc(p.last_verified_date)}</dd></dl></div></div>`).join("")}${nav(7, "See my chances", "go9")}`;
+},
+
+9: async () => {
+  const r = await api("GET", "programs/chances", null, {program_ids: S.progs.map(p => p.id).join(",")});
+  const cs = r.data?.chances || []; S.chances = cs; save();
+  return `<h1>Your chances</h1><p class="lead">${esc(r.data?.disclaimer || "")}</p>
+<div class="card tablewrap"><table><thead><tr><th>Program</th><th>Your aggregate</th><th>Last closing merit</th><th>Chance</th><th>Why</th></tr></thead><tbody>
+${cs.map(c => `<tr><td><b>${esc(c.program)}</b><br><span class="hint">${esc(c.university)}</span></td><td>${pct(c.aggregate)}</td><td>${pct(c.last_closing_merit)}</td>
+<td style="min-width:150px">${catPill(c.category)} ${c.chance_low}–${c.chance_high}%<div class="bar" role="img" aria-label="${c.chance_low} to ${c.chance_high} percent"><span style="left:${c.chance_low}%;width:${Math.max(2, c.chance_high - c.chance_low)}%"></span></div>${c.provisional ? `<span class="pill gray">${c.test_status === "pending" ? "test pending" : "provisional"}</span>` : ""}</td>
+<td class="hint">${esc(c.reason)}</td></tr>`).join("")}</tbody></table></div>
+<p class="hint">Categories: Safe 75%+, Likely 50–74%, Reach 25–49%, Unlikely below 25%. The model is a simple placeholder until the calibrated model (D4.1) is trained on real merit data.</p>${nav(8, "Get guidance", "go10")}`;
+},
+
+10: async () => {
+  const [rec, ap] = await Promise.all([api("GET", "recommendations"), api("GET", "applications/list")]);
+  const recs = rec.data?.recommendations || [], bal = rec.data?.balanced_list || {};
+  const balanced = new Set(Object.values(bal).flat());
+  const apps = ap.data || [];
+  return `<h1>Your guidance</h1><p class="lead">Ranked by chance and fit with your interests. Weights are placeholders until the expert panel sets them.</p>
+<h2>Top programs for you</h2>
+${recs.map(r => `<div class="card ${S.shortlist.includes(r.program_id) ? "sel" : ""}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+<div><b>#${r.rank} ${esc(r.program)}</b> ${catPill(r.category)} ${balanced.has(r.program_id) ? `<span class="pill gray">in your balanced list</span>` : ""}<br><span class="hint">${esc(r.university)}</span></div>
+<div class="actions" style="margin:0"><label class="check" style="margin:0"><input type="checkbox" class="short" value="${r.program_id}" ${S.shortlist.includes(r.program_id) ? "checked" : ""}> Shortlist</label><button class="primary" data-act="apply" data-id="${r.program_id}">Apply</button></div></div><div style="margin-top:6px">${esc(r.reason)}</div></div>`).join("") || `<div class="card">No eligible programs yet.</div>`}
+${(S.chances || []).some(c => ["reach", "unlikely"].includes(c.category)) ? `<h2>If your first choice is out of reach</h2><div class="grid2">${S.chances.filter(c => ["reach", "unlikely"].includes(c.category)).map(c => `<div class="card"><b>${esc(c.program)}</b> ${catPill(c.category)}<br><span class="hint">${esc(c.university)}</span><div class="actions"><button class="ghost" data-act="alts" data-id="${c.program_id}">Show other paths</button></div></div>`).join("")}</div>` : ""}
+${apps.length ? `<h2>Your applications</h2><div class="card"><table><tbody>${apps.map(a => `<tr><td>${esc(a.program)}<br><span class="hint">${esc(a.university)}</span></td><td><span class="pill ${a.status === "approved" ? "likely" : "gray"}">${esc(a.status.replace("_", " "))}</span></td><td>${a.status === "withdrawn" || a.status === "submitted" ? "" : `<button class="link" data-act="withdraw" data-id="${a.id}">Withdraw</button>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
+<div class="card"><h2 style="margin-top:0">Deadline reminders</h2><label class="check"><input type="checkbox" id="rem-email" checked> Email me 7 days before each shortlisted deadline</label><label class="check"><input type="checkbox" id="rem-sms"> SMS me too</label><div id="msg"></div></div>
+${nav(9, "Save shortlist and finish", "finish")}`;
+},
+
+11: async () => {
+  const r = (await api("GET", "report")).data;
+  if (!r) return `<div class="card">No report yet. Shortlist programs first.</div>${nav(10, "Back", "go10")}`;
+  const p = r.profile;
+  return `<h1>Your guidance report</h1><p class="lead">Save this as a PDF from the print dialog.</p>
+<div class="card"><h2 style="margin-top:0">${esc(p.full_name)}</h2><dl class="kv"><dt>Father's name</dt><dd>${esc(p.father_name)}</dd><dt>Group</dt><dd>${esc(p.group)}</dd><dt>Matric</dt><dd>${pct(p.matric)}</dd><dt>Intermediate</dt><dd>${pct(p.inter)} ${p.provisional ? "(provisional)" : ""}</dd></dl></div>
+<div class="card tablewrap"><h2 style="margin-top:0">Shortlisted programs</h2><table><thead><tr><th>Program</th><th>Aggregate</th><th>Chance</th><th>Deadline</th></tr></thead><tbody>${r.programs.map(x => `<tr><td><b>${esc(x.program)}</b><br><span class="hint">${esc(x.university)}</span></td><td>${pct(x.aggregate)}</td><td>${catPill(x.category)} ${x.chance_low}–${x.chance_high}%</td><td>${esc(x.deadline || "–")}</td></tr>`).join("") || `<tr><td colspan="4">Nothing shortlisted.</td></tr>`}</tbody></table></div>
+<p class="hint">${esc(r.disclaimer)} Demo data: merits and fees are placeholders.</p>
+<div class="card noprint"><b>Questions?</b> The source-cited chatbot is not built yet (deliverable D5).</div>
+<div class="actions"><button class="ghost" data-act="go" data-n="10">Back</button><button class="primary" data-act="print">Print / save as PDF</button><button class="ghost" data-act="del">Delete my data</button></div>`;
+},
+};
+
+const idForm = () => `<label for="cnic">CNIC or B-Form number</label><input type="text" id="cnic" inputmode="numeric" placeholder="35202-1234567-1" autocomplete="off">
+<label for="mobile">Mobile number</label><input type="tel" id="mobile" placeholder="03001234567" value="03001234567">
+<p class="hint">Demo students: ${Object.entries(DEMO).map(([k, d]) => `<button class="link" data-act="demo" data-k="${k}">${d.label}</button>`).join(" · ")}</p>
+<div class="actions"><button class="primary" data-act="verifycnic" id="next">Send code</button></div>`;
+const otpForm = () => `<div class="note">Code sent to your mobile. <b>Demo:</b> no SMS is connected, so your code is <b>${esc(S.challenge.dev_otp)}</b>.</div>
+<label for="otp">6-digit code</label><input type="text" id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+<div class="actions"><button class="primary" data-act="verifyotp" id="next">Verify</button><button class="ghost" data-act="resend">Resend code</button><button class="ghost" data-act="restart">Use another CNIC</button></div>`;
+
+/* ---------- render ---------- */
+async function render() {
+  const n = S.step;
+  $("#app").innerHTML = `<div class="progress" aria-hidden="true">${STEPS.map((_, i) => `<i class="${i + 1 < n ? "done" : i + 1 === n ? "now" : ""}"></i>`).join("")}</div><div class="stepline">Step ${n} of ${STEPS.length} · ${STEPS[n - 1]}</div><div id="page"><div class="spin">Loading…</div></div>`;
+  $("#page").innerHTML = await steps[n]();
+  if (n === 5) syncChips();
+}
+const syncChips = () => {};
+
+/* ---------- actions ---------- */
+const sel = () => [...document.querySelectorAll("#fieldchips .chip.on")].map(c => c.dataset.k);
+const busy = (b, on) => { if (b) { b.disabled = on; } };
+const actions = {
+  go: b => go(+b.dataset.n), go6: () => go(6), go9: () => go(9), go10: () => go(10),
+  async consent(b) {
+    if (!$("#consent").checked) return showErr(`<div class="err" role="alert">You need to tick the consent box to continue.</div>`);
+    const body = {policy_version: "1", granted: true};
+    if ($("#minor").checked) body.guardian = {cnic: $("#gcnic").value.replace(/\D/g, ""), mobile: $("#gmob").value};
+    busy(b, true); const r = await api("POST", "consent", body); busy(b, false);
+    if (!r.ok) return showErr(errBox(r));
+    S.consentId = r.data.consent_id; S.challenge = null; go(2);
+  },
+  demo(b) { $("#cnic").value = DEMO[b.dataset.k].cnic; S.demo = b.dataset.k; save(); },
+  async verifycnic(b) {
+    busy(b, true); const r = await api("POST", "auth/verify-cnic", {consent_id: S.consentId, cnic: $("#cnic").value.replace(/\D/g, ""), mobile: $("#mobile").value.trim()}); busy(b, false);
+    if (!r.ok) return showErr(errBox(r));
+    S.challenge = r.data; save(); render();
+  },
+  async resend() {
+    const r = await api("POST", "auth/resend-otp", {challenge_id: S.challenge.challenge_id});
+    if (!r.ok) return showErr(errBox(r));
+    S.challenge.dev_otp = r.data.dev_otp; save(); render();
+  },
+  restart() { S.challenge = null; save(); render(); },
+  async verifyotp(b) {
+    busy(b, true); const r = await api("POST", "auth/verify-otp", {challenge_id: S.challenge.challenge_id, code: $("#otp").value.trim()}); busy(b, false);
+    if (!r.ok) return showErr(errBox(r));
+    S.token = r.data.access_token; S.challenge = null; go(3);
+  },
+  fillrolls() { fillRolls(DEMO[S.demo || "ali"].rolls); },
+  fillwrong() { fillRolls(DEMO.ali.rolls); },
+  async fetch(b) {
+    const exams = [...document.querySelectorAll("[data-level]")].map(d => ({level: d.dataset.level, board: $(".board", d).value, roll_number: $(".roll", d).value, year: $(".year", d).value}))
+      .filter(e => !(e.level === "inter_2" && ($("#await").checked || !e.roll_number)));
+    busy(b, true); const r = await api("POST", "results/fetch", {exams}); busy(b, false);
+    if (!r.ok) return showErr(errBox(r) + (r.data?.code === "result_not_found" ? `<p class="hint">If it still can't be found, manual entry with a result-card upload is planned (not built yet).</p>` : r.data?.code === "name_mismatch" ? `<p class="hint">The name on that gazette record doesn't match your verified identity, so we did not link it. A reviewer will look at it.</p>` : ""));
+    go(4);
+  },
+  flag() { $("#flag").hidden = false; $("#flagnote").focus(); },
+  async sendflag() { const r = await api("POST", "results/confirm", {confirmed: false, flag_note: $("#flagnote").value}); showErr(r.ok ? `<div class="note">Thanks. A reviewer will check your record (ref ${r.data.review_id}).</div>` : errBox(r)); },
+  async confirm() { await api("POST", "results/confirm", {confirmed: true}); go(5); },
+  chip(b) { b.classList.toggle("on"); b.setAttribute("aria-pressed", b.classList.contains("on")); },
+  async interests(b) {
+    const f = sel(); if (!f.length) return showErr(`<div class="err" role="alert">Pick at least one field.</div>`);
+    busy(b, true); const r = await api("PUT", "profile/interests", {fields: f}); busy(b, false);
+    if (!r.ok) return showErr(errBox(r));
+    S.eligible = r.data.eligible_fields; S.me.profile.interest_fields = f; save();
+    const hidden = r.data.hidden_fields.map(h => `<li><b>${esc(FIELDS[h.field] || h.field)}</b>: ${esc(h.reason)}</li>`).join("");
+    if (!S.eligible.length) return showErr(`<div class="err">None of those fields is open to your group.<ul>${hidden}</ul>Try other fields.</div>`);
+    if (hidden) { $("#msg").innerHTML = `<div class="note">Hidden for you:<ul>${hidden}</ul></div>`; $("#next").textContent = "Continue anyway"; $("#next").dataset.act = "go6"; return; }
+    go(6);
+  },
+  unis() {
+    const ids = [...document.querySelectorAll(".uni:checked")].map(c => +c.value);
+    if (!ids.length) return showErr(`<div class="err" role="alert">Select at least one university.</div>`);
+    if (ids.length > 10) return showErr(`<div class="err" role="alert">Select at most 10.</div>`);
+    S.unis = ids; go(7);
+  },
+  async tests(b) {
+    const tests = [...document.querySelectorAll("[data-test]")].map(d => ({test_name: d.dataset.test, year: +$(".ty", d).value, score: $(".ts", d).value === "" ? null : +$(".ts", d).value, total: $(".ts", d).value === "" ? null : +$(".tt", d).value}));
+    busy(b, true); const r = await api("PUT", "entry-tests", {tests}); busy(b, false);
+    if (!r.ok) return showErr(errBox(r));
+    S.me.entry_tests = r.data; go(8);
+  },
+  async alts(b) {
+    const r = await api("GET", "guidance/alternates", null, {program_id: b.dataset.id});
+    const d = r.data, g = d?.gap_year_plan;
+    openDlg(`<h2 style="margin-top:0">Other paths</h2>${(d?.alternates || []).map(a => `<div class="card"><b>${esc(a.program || a.type.replaceAll("_", " "))}</b> ${a.chance_low != null ? `<span class="pill likely">${a.chance_low}–${a.chance_high}%</span>` : ""}<br>${esc(a.reason || a.detail)}</div>`).join("") || "<p>No better-matched alternatives in the demo catalog.</p>"}
+${g ? `<div class="card"><b>Gap-year plan</b><br>To reach a "${g.target}" chance next year you would need about <b>${g.inter_points_needed} more percentage points</b> in your Intermediate result (aggregate gap ${g.aggregate_gap}). Improve the subjects with the most room: this is a rough guide until the per-subject planner (D4.3) is built.</div>` : ""}<div class="actions"><button class="ghost" data-act="close">Close</button></div>`);
+  },
+  async apply(b) {
+    const r = await api("POST", "applications", {program_id: +b.dataset.id});
+    if (!r.ok) return openDlg(`${errBox(r)}<div class="actions"><button class="ghost" data-act="close">Close</button></div>`);
+    const a = r.data, p = a.payload, ap = p.applicant, ac = p.academics;
+    S.pending = a; save();
+    openDlg(`<h2 style="margin-top:0">Review your application</h2><p><b>${esc(a.program)}</b>, ${esc(a.university)}</p>
+<dl class="kv"><dt>Name</dt><dd>${esc(ap.full_name)}</dd><dt>Father's name</dt><dd>${esc(ap.father_name)}</dd><dt>CNIC</dt><dd>${esc(ap.cnic.slice(0, 5))}-*******-${esc(ap.cnic.slice(-1))}</dd><dt>Mobile</dt><dd>${esc(ap.mobile)}</dd>
+<dt>Matric</dt><dd>${ac.matric.marks_obtained}/${ac.matric.marks_total}</dd><dt>Intermediate</dt><dd>${ac.inter.marks_obtained}/${ac.inter.marks_total}</dd>${ac.entry_test ? `<dt>${esc(ac.entry_test.name)}</dt><dd>${ac.entry_test.score}/${ac.entry_test.total}</dd>` : ""}</dl>
+${a.missing_fields.filter(m => m !== "approval").length ? `<div class="err">Still missing: ${a.missing_fields.map(esc).join(", ")}</div>` : `<div class="note">Everything the application needs is already filled in from your verified records. We didn't ask you for anything twice.</div>`}
+<label class="check"><input type="checkbox" id="approve"> <span>I approve submitting this application, and only this one.</span></label><div id="dmsg"></div>
+<div class="actions"><button class="primary" data-act="approve">Approve</button><button class="ghost" data-act="close">Cancel</button></div>`);
+  },
+  async approve(b) {
+    if (!$("#approve").checked) return ($("#dmsg").innerHTML = `<div class="err" role="alert">Tick the box to approve.</div>`);
+    const r = await api("POST", `applications/${S.pending.id}/approve`, {approved: true, payload: S.pending.payload});
+    if (!r.ok) return ($("#dmsg").innerHTML = errBox(r));
+    openDlg(`<h2 style="margin-top:0">Approved</h2><div class="note">${esc(r.data.note)}</div><div class="actions"><button class="primary" data-act="closego">Done</button></div>`);
+  },
+  async withdraw(b) { await api("POST", `applications/${b.dataset.id}/withdraw`); render(); },
+  close() { $("#dlg").close(); },
+  closego() { $("#dlg").close(); render(); },
+  async finish(b) {
+    S.shortlist = [...document.querySelectorAll(".short:checked")].map(c => +c.value);
+    const chans = [$("#rem-email").checked && "email", $("#rem-sms").checked && "sms"].filter(Boolean);
+    const r = await api("PUT", "shortlist", {program_ids: S.shortlist, reminder_channels: chans});
+    if (!r.ok) return showErr(errBox(r));
+    go(11);
+  },
+  print() { window.print(); },
+  async del() {
+    if (!confirm("Delete your account and all your data? This cannot be undone.")) return;
+    await api("DELETE", "user/delete-account"); sessionStorage.clear(); S = {step: 1, token: null, unis: [], eligible: [], shortlist: []}; render();
+  },
+};
+function fillRolls(r) { document.querySelectorAll("[data-level] .roll").forEach((el, i) => { el.value = r[i]; }); $("#await").checked = r[2] === ""; }
+function openDlg(html) { $("#dlg").innerHTML = html; if (!$("#dlg").open) $("#dlg").showModal(); }
+
+document.addEventListener("click", e => { const a = e.target.closest("[data-act]"); if (a && actions[a.dataset.act]) { if (a.tagName === "SELECT") return; actions[a.dataset.act](a, e); } });
+document.addEventListener("change", e => {
+  if (e.target.id === "minor") $("#guardian").hidden = !e.target.checked;
+  if (e.target.dataset?.act === "refilter") { S.sector = e.target.value; save(); render(); }
+  if (e.target.classList?.contains("uni") || e.target.classList?.contains("short")) { /* collected on Continue */ }
+});
+render();
+</script>
+</body>
+</html>
