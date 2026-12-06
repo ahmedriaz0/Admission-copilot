@@ -1,0 +1,8 @@
+{
+  "applicant": {"full_name": "Ali Raza", "father_name": "Raza Ahmed", "cnic": "3520212345671", "date_of_birth": "2007-03-14", "mobile": "03001234567"},
+  "academics": {
+    "matric": {"board": "BISE Lahore", "roll_number": 123456, "year": 2024, "marks_obtained": 1010, "marks_total": 1200},
+    "inter": {"board": "BISE Lahore", "roll_number": 765432, "year": 2026, "marks_obtained": 930, "marks_total": 1100}
+  },
+  "program": {"university": "University of the Punjab", "name": "BS Computer Science"}
+}

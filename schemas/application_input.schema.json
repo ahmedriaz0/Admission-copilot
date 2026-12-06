@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://admission-copilot.local/schemas/application_input.schema.json",
+  "title": "Application input (university-agnostic core; per-university adapters add their own required extras)",
+  "type": "object",
+  "required": ["applicant", "academics", "program", "approval"],
+  "additionalProperties": false,
+  "properties": {
+    "applicant": {
+      "type": "object",
+      "required": ["full_name", "father_name", "cnic", "date_of_birth", "mobile"],
+      "additionalProperties": false,
+      "properties": {
+        "full_name": {"type": "string", "minLength": 1},
+        "father_name": {"type": "string", "minLength": 1},
+        "cnic": {"type": "string", "pattern": "^\\d{13}$"},
+        "date_of_birth": {"type": "string", "format": "date"},
+        "mobile": {"type": "string", "pattern": "^03\\d{9}$"},
+        "email": {"type": "string", "format": "email"},
+        "address": {"type": "string"}
+      }
+    },
+    "academics": {
+      "type": "object",
+      "required": ["matric", "inter"],
+      "additionalProperties": false,
+      "properties": {
+        "matric": {"$ref": "#/$defs/exam"},
+        "inter": {"$ref": "#/$defs/exam"},
+        "entry_test": {
+          "type": "object",
+          "required": ["name", "year", "score", "total"],
+          "additionalProperties": false,
+          "properties": {
+            "name": {"type": "string"},
+            "year": {"type": "integer"},
+            "score": {"type": "number", "minimum": 0},
+            "total": {"type": "number", "exclusiveMinimum": 0}
+          }
+        }
+      }
+    },
+    "program": {
+      "type": "object",
+      "required": ["university", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "university": {"type": "string"},
+        "name": {"type": "string"}
+      }
+    },
+    "approval": {
+      "description": "Per-application student approval (business rule 7). Nothing is submitted without it.",
+      "type": "object",
+      "required": ["approved", "approved_at"],
+      "additionalProperties": false,
+      "properties": {
+        "approved": {"const": true},
+        "approved_at": {"type": "string", "format": "date-time"}
+      }
+    }
+  },
+  "$defs": {
+    "exam": {
+      "type": "object",
+      "required": ["board", "roll_number", "year", "marks_obtained", "marks_total"],
+      "additionalProperties": false,
+      "properties": {
+        "board": {"type": "string"},
+        "roll_number": {"type": "integer"},
+        "year": {"type": "integer"},
+        "group": {"type": "string"},
+        "marks_obtained": {"type": "integer", "minimum": 0},
+        "marks_total": {"type": "integer", "exclusiveMinimum": 0}
+      }
+    }
+  }
+}
