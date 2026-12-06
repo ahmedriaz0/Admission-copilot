@@ -47,6 +47,11 @@ def normalize_mobile(raw):
 DISCLAIMER = "An estimate from past data, not a guarantee of admission."
 
 
+def demo_hint():
+    if settings.SHOW_DEV_OTP:  # demo mode only
+        return "Your phone number is fine. This CNIC is not one of the demo identities (NADRA is simulated). Use one of the demo students below."
+
+
 class ApiError(Exception):
     def __init__(self, status, code, message, **extra):
         self.status, self.body = status, {"code": code, "message": message, **extra}
@@ -149,7 +154,7 @@ def verify_cnic(request):
         raise ApiError(403, "locked", "Too many failed attempts. Try again in 30 minutes.", attempts_left=0)
     if cnic not in NADRA:
         VerificationAttempt.objects.create(cnic_hash=h, succeeded=False)
-        raise ApiError(403, "verification_failed", "Check the number or contact support.", **({"attempts_left": 2 - fails} if settings.LOCKOUT_ENABLED else {}))
+        raise ApiError(403, "verification_failed", demo_hint() or "Check the number or contact support.", **({"attempts_left": 2 - fails} if settings.LOCKOUT_ENABLED else {}))
     VerificationAttempt.objects.create(cnic_hash=h, succeeded=True)
     ch, code = _send_otp(h, mobile, consent_row)
     out = {"challenge_id": ch.id, "otp_expires_in": 300}
