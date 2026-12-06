@@ -3,3 +3,5 @@ djangorestframework>=3.17
 cryptography>=46
 jsonschema>=4.26
 # psycopg[binary]  # needed only when DB_ENGINE=postgres
+openapi-spec-validator>=0.7
+PyYAML>=6

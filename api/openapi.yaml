@@ -1,0 +1,862 @@
+openapi: 3.0.3
+info:
+  title: Admission Copilot API
+  version: 1.0.0
+  description: |
+    Contract between the React client, the Django core and the microservices (auto-apply, chatbot).
+    `x-flow-step` refers to the User Flow Document; E*/A* are its exception flows.
+    Marks are never accepted from the client except as self-reported entries (A4/E2), which are labelled unverified.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /consent:
+    post:
+      tags: [auth]
+      operationId: recordConsent
+      summary: Record data-processing consent, plus guardian details if the student is under 18 (A1)
+      x-flow-step: 1
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConsentRequest'}
+            example: {policy_version: "1", granted: true, guardian: {cnic: "3520298765431", mobile: "03001112222"}}
+      responses:
+        '201':
+          description: Consent recorded. A guardian OTP is sent when guardian details are given.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConsentResponse'}
+              example: {consent_id: 11, guardian_otp_required: true}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /auth/verify-cnic:
+    post:
+      tags: [auth]
+      operationId: verifyCnic
+      summary: Verify CNIC / B-Form with NADRA and send an OTP to the mobile number
+      x-flow-step: 2
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VerifyCnicRequest'}
+            example: {consent_id: 11, cnic: "3520212345671", mobile: "03001234567"}
+      responses:
+        '200':
+          description: Identity found; OTP sent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VerifyCnicResponse'}
+              example: {challenge_id: 55, otp_expires_in: 300}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403':
+          description: Verification failed (E1). After 3 failures the CNIC is locked for 30 minutes.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: verification_failed, message: "Check the number or contact support.", attempts_left: 2}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/verify-otp:
+    post:
+      tags: [auth]
+      operationId: verifyOtp
+      summary: Confirm the OTP, create the account and return a token (also used for guardian OTPs)
+      x-flow-step: 2
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VerifyOtpRequest'}
+            example: {challenge_id: 55, code: "123456"}
+      responses:
+        '200':
+          description: OTP accepted.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResponse'}
+              example: {access_token: eyJhbGciOi, profile: {full_name: Ali Raza, father_name: Raza Ahmed, date_of_birth: "2007-03-14"}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401':
+          description: Wrong or expired code.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: otp_invalid, message: Wrong or expired code.}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /auth/resend-otp:
+    post:
+      tags: [auth]
+      operationId: resendOtp
+      summary: Resend an OTP (E6, at least 60 seconds apart, up to 3 times)
+      x-flow-step: 2
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id]
+              properties: {challenge_id: {type: integer}}
+            example: {challenge_id: 55}
+      responses:
+        '200':
+          description: OTP resent.
+          content:
+            application/json:
+              schema: {type: object, properties: {resends_left: {type: integer}}}
+              example: {resends_left: 2}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Too soon, or resend limit reached.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: resend_limit, message: Wait 60 seconds before requesting another code.}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /results/fetch:
+    post:
+      tags: [results]
+      operationId: fetchResults
+      summary: Find gazette records by roll number and match name and father's name against the verified identity
+      x-flow-step: 3
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FetchResultsRequest'}
+            example:
+              exams:
+                - {level: matric_10, board: BISE Lahore, roll_number: 123456, year: 2024}
+                - {level: inter_2, board: BISE Lahore, roll_number: 765432, year: 2026}
+      responses:
+        '200':
+          description: Matched results (marks are read-only).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FetchResultsResponse'}
+              example:
+                results:
+                  - {id: 1, level: matric_10, board: BISE Lahore, roll_number: 123456, year: 2024, marks_obtained: 1010, marks_total: 1200, percentage: 84.17, status: verified, source: gazette}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404':
+          description: Roll number not found (E2). The client offers manual entry with a result-card upload.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: result_not_found, message: Re-check board, year and roll number.}
+        '422':
+          description: Name or father's name does not match the verified identity (E3). The record goes to manual review.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: name_mismatch, message: Sent to manual review., review_id: 7}
+        '500': {$ref: '#/components/responses/ServerError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /results/manual:
+    post:
+      tags: [results]
+      operationId: submitManualResult
+      summary: Self-reported marks with a result-card upload for unsupported boards (A4, E2); labelled pending verification
+      x-flow-step: 3
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/ManualResultRequest'}
+      responses:
+        '201':
+          description: Stored as pending verification.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResultRecord'}
+              example: {id: 9, level: inter_2, board: Federal Board, roll_number: 55, year: 2026, marks_obtained: 900, marks_total: 1100, percentage: 81.82, status: pending_verification, source: self_reported}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /results/confirm:
+    post:
+      tags: [results]
+      operationId: confirmResults
+      summary: Student confirms the fetched marks, or flags an error (E3). Marks are never edited.
+      x-flow-step: 4
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmed]
+              properties:
+                confirmed: {type: boolean}
+                flag_note: {type: string}
+            example: {confirmed: false, flag_note: "Inter Part-I marks look wrong"}
+      responses:
+        '200':
+          description: Recorded. A flag creates a manual-review item.
+          content:
+            application/json:
+              schema: {type: object, properties: {review_id: {type: integer, nullable: true}}}
+              example: {review_id: 8}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /profile/interests:
+    put:
+      tags: [profile]
+      operationId: setInterests
+      summary: Save fields of interest and questionnaire answers; returns eligible fields and reasons for hidden ones
+      x-flow-step: 5
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InterestsRequest'}
+            example: {fields: [computing_it, engineering], questionnaire_answers: {q1: 4, q2: 2}}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InterestsResponse'}
+              example: {eligible_fields: [computing_it, engineering], hidden_fields: [{field: medical_allied, reason: MBBS requires Pre-Medical group}]}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /universities:
+    get:
+      tags: [programs]
+      operationId: listUniversities
+      summary: Universities offering programs in the chosen fields
+      x-flow-step: 6
+      parameters:
+        - {name: sector, in: query, schema: {type: string, enum: [public, private]}}
+        - {name: city, in: query, schema: {type: string}}
+        - {name: hostel, in: query, schema: {type: boolean}}
+        - {name: max_fee, in: query, schema: {type: integer}}
+        - {name: fields, in: query, schema: {type: array, items: {type: string}}, style: form, explode: false}
+      responses:
+        '200':
+          description: Universities.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/University'}}
+              example: [{id: 1, name: University of the Punjab, city: Lahore, sector: public, hec_recognised: true, hostel_available: true, source_url: "https://pu.edu.pk", last_verified_date: "2026-07-01"}]
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /entry-tests:
+    put:
+      tags: [profile]
+      operationId: setEntryTests
+      summary: Save entry test scores. A test without a score is "pending".
+      x-flow-step: 7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tests]
+              properties:
+                tests: {type: array, items: {$ref: '#/components/schemas/EntryTest'}}
+            example: {tests: [{test_name: NAT, year: 2026, score: 72, total: 100}]}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/EntryTest'}}
+              example: [{test_name: NAT, year: 2026, score: 72, total: 100}]
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /programs/explore:
+    get:
+      tags: [programs]
+      operationId: explorePrograms
+      summary: Eligible programs with accreditation, merit formula, past merits, fees and deadline
+      x-flow-step: 8
+      parameters:
+        - {name: university_ids, in: query, required: true, schema: {type: array, items: {type: integer}}, style: form, explode: false}
+        - {name: fields, in: query, schema: {type: array, items: {type: string}}, style: form, explode: false}
+      responses:
+        '200':
+          description: Programs. Unaccredited programs carry a warning and are never recommended.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Program'}}
+              example:
+                - id: 10
+                  university: University of the Punjab
+                  name: BS Computer Science
+                  accreditation: {body: NCEAC, status: accredited}
+                  eligibility: {required_groups: [ICS, Pre-Engineering], min_percentage: 60}
+                  merit_formula: {matric: 0.1, inter: 0.5, test: 0.4}
+                  aggregate: 84.2
+                  test_status: taken
+                  past_merits: [{year: 2025, category: open, closing_merit: 86.1, source_url: "https://pu.edu.pk/merit", last_verified_date: "2026-07-01"}]
+                  fees: {admission: 20000, per_semester: 45000, hostel: 8000}
+                  seats: 120
+                  deadline: "2026-08-15"
+                  warning: null
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /programs/chances:
+    get:
+      tags: [programs]
+      operationId: getChances
+      summary: Aggregate and calibrated admission chance range per selected program
+      x-flow-step: 9
+      parameters:
+        - {name: program_ids, in: query, required: true, schema: {type: array, items: {type: integer}}, style: form, explode: false}
+      responses:
+        '200':
+          description: Chances. Always a range with a reason and a disclaimer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChancesResponse'}
+              example:
+                disclaimer: An estimate from past data, not a guarantee of admission.
+                chances:
+                  - {program_id: 10, aggregate: 84.2, last_closing_merit: 86.1, chance_low: 30, chance_high: 40, category: reach, provisional: false, reason: "Your aggregate is 1.9% below last year's closing merit."}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /recommendations:
+    get:
+      tags: [guidance]
+      operationId: getRecommendations
+      summary: Top 10 programs ranked by the multi-criteria score, each with a reason
+      x-flow-step: 10
+      responses:
+        '200':
+          description: Ranked list plus a balanced application suggestion.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RecommendationsResponse'}
+              example:
+                recommendations:
+                  - {rank: 1, program_id: 12, score: 0.81, category: likely, reason: "Strong interest fit and a 70-80% chance."}
+                balanced_list: {reach: [10], likely: [12], safe: [13]}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /guidance/alternates:
+    get:
+      tags: [guidance]
+      operationId: getAlternates
+      summary: Alternate paths and gap-year plan when chances are low
+      x-flow-step: 10
+      parameters:
+        - {name: program_id, in: query, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: At least two alternate paths and a subject improvement plan for programs below 30%.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AlternatesResponse'}
+              example:
+                alternates:
+                  - {type: related_program_same_university, program_id: 13, chance_low: 80, chance_high: 90, reason: "Same subject requirements, strong job demand."}
+                  - {type: open_entry_test, detail: "NAT registration closes 2026-08-01; eligible for 6 more programs."}
+                gap_year_plan: {target_category: likely, improvements: [{subject: Mathematics, current: 70, target: 85}]}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /shortlist:
+    put:
+      tags: [guidance]
+      operationId: setShortlist
+      summary: Save the shortlist and turn on deadline reminders
+      x-flow-step: 10
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [program_ids]
+              properties:
+                program_ids: {type: array, items: {type: integer}}
+                reminder_channels: {type: array, items: {type: string, enum: [email, sms]}}
+            example: {program_ids: [10, 12], reminder_channels: [email]}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: {type: object, properties: {reminders_created: {type: integer}}}
+              example: {reminders_created: 2}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /applications:
+    post:
+      tags: [applications]
+      operationId: createApplication
+      summary: Start an application. Returns what is pre-filled and the fields still missing.
+      x-flow-step: 10
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [program_id]
+              properties: {program_id: {type: integer}}
+            example: {program_id: 10}
+      responses:
+        '201':
+          description: Draft created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Application'}
+              example: {id: 3, program_id: 10, status: awaiting_approval, missing_fields: [applicant.address], payload: {}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /applications/{id}:
+    get:
+      tags: [applications]
+      operationId: getApplication
+      summary: Application status tracker
+      x-flow-step: 10
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Application.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Application'}
+              example: {id: 3, program_id: 10, status: submitted, missing_fields: [], payload: {}, external_ref: PU-2026-0042}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /applications/{id}/approve:
+    post:
+      tags: [applications]
+      operationId: approveApplication
+      summary: Approve this specific application. Nothing is submitted without it. Logged to the audit trail.
+      x-flow-step: 10
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approved, payload]
+              properties:
+                approved: {type: boolean, enum: [true]}
+                payload: {type: object, additionalProperties: true, description: Must satisfy schemas/application_input.schema.json}
+            example: {approved: true, payload: {}}
+      responses:
+        '202':
+          description: Approved and queued for submission.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Application'}
+              example: {id: 3, program_id: 10, status: approved, missing_fields: [], payload: {}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /applications/{id}/withdraw:
+    post:
+      tags: [applications]
+      operationId: withdrawApplication
+      summary: Withdraw consent for an application that is not yet submitted
+      x-flow-step: 10
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Withdrawn.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Application'}
+              example: {id: 3, program_id: 10, status: withdrawn, missing_fields: [], payload: {}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /applications/{id}/datapack:
+    get:
+      tags: [applications]
+      operationId: downloadDataPack
+      summary: Pre-filled PDF data pack for manual portal submission (fallback mode)
+      x-flow-step: 10
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: PDF.
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+              example: PDF bytes
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /chatbot/query:
+    post:
+      tags: [chatbot]
+      operationId: chatbotQuery
+      summary: Answer from verified university data only; every answer cites an official source
+      x-flow-step: 11
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: {type: string, maxLength: 1000}
+                university_id: {type: integer}
+                program_id: {type: integer}
+            example: {question: "What documents do I need for PU?"}
+      responses:
+        '200':
+          description: Answer, or a refusal when no verified context exists.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChatAnswer'}
+              example: {answer: "Bring your CNIC, matric and inter certificates.", refused: false, sources: [{url: "https://pu.edu.pk/admissions", last_verified_date: "2026-07-01"}]}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /report:
+    get:
+      tags: [guidance]
+      operationId: getReport
+      summary: Guidance report data (profile, selected programs, chances, application list, alternates); the client renders the PDF
+      x-flow-step: 11
+      responses:
+        '200':
+          description: Report data.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+              example: {profile: {full_name: Ali Raza}, programs: [], alternates: []}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /user/delete-account:
+    delete:
+      tags: [account]
+      operationId: deleteAccount
+      summary: Right to erasure. Wipes the student's records across all databases.
+      x-flow-step: 11
+      responses:
+        '204': {description: Deleted.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: integer}}
+  responses:
+    BadRequest: {description: "Malformed request.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: bad_request, message: Malformed request.}}}}
+    Unauthorized: {description: "Missing or invalid token.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: unauthorized, message: Sign in first.}}}}
+    Forbidden: {description: "Not allowed (wrong owner, no consent, or locked).", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: forbidden, message: Not allowed.}}}}
+    NotFound: {description: "Not found.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: not_found, message: Not found.}}}}
+    Unprocessable: {description: "Well-formed but fails validation or a business rule.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: invalid, message: "Validation failed.", fields: {cnic: ["Must be 13 digits."]}}}}}
+    ServerError: {description: "Unexpected error.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: server_error, message: Something went wrong.}}}}
+    Unavailable: {description: "Identity service, results database or LLM temporarily unavailable (E4). Progress is saved.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: service_unavailable, message: "Service temporarily unavailable. Resume later."}}}}
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        fields: {type: object, additionalProperties: {type: array, items: {type: string}}}
+        attempts_left: {type: integer}
+        review_id: {type: integer}
+    ConsentRequest:
+      type: object
+      required: [policy_version, granted]
+      properties:
+        policy_version: {type: string}
+        granted: {type: boolean, enum: [true]}
+        guardian:
+          type: object
+          required: [cnic, mobile]
+          properties:
+            cnic: {type: string, pattern: '^\d{13}$'}
+            mobile: {type: string, pattern: '^03\d{9}$'}
+    ConsentResponse:
+      type: object
+      properties:
+        consent_id: {type: integer}
+        guardian_otp_required: {type: boolean}
+    VerifyCnicRequest:
+      type: object
+      required: [consent_id, cnic, mobile]
+      properties:
+        consent_id: {type: integer}
+        cnic: {type: string, pattern: '^\d{13}$', description: CNIC or B-Form number}
+        mobile: {type: string, pattern: '^03\d{9}$'}
+    VerifyCnicResponse:
+      type: object
+      properties:
+        challenge_id: {type: integer}
+        otp_expires_in: {type: integer, description: Seconds}
+    VerifyOtpRequest:
+      type: object
+      required: [challenge_id, code]
+      properties:
+        challenge_id: {type: integer}
+        code: {type: string, pattern: '^\d{6}$'}
+    TokenResponse:
+      type: object
+      properties:
+        access_token: {type: string}
+        profile:
+          type: object
+          properties:
+            full_name: {type: string}
+            father_name: {type: string}
+            date_of_birth: {type: string, format: date}
+    Level: {type: string, enum: [matric_9, matric_10, inter_1, inter_2]}
+    FetchResultsRequest:
+      type: object
+      required: [exams]
+      properties:
+        exams:
+          type: array
+          items:
+            type: object
+            required: [level, board, roll_number, year]
+            properties:
+              level: {$ref: '#/components/schemas/Level'}
+              board: {type: string}
+              roll_number: {type: integer}
+              year: {type: integer}
+    ResultRecord:
+      type: object
+      properties:
+        id: {type: integer}
+        level: {$ref: '#/components/schemas/Level'}
+        board: {type: string}
+        roll_number: {type: integer}
+        year: {type: integer}
+        exam_group: {type: string}
+        marks_obtained: {type: integer, nullable: true}
+        marks_total: {type: integer, nullable: true}
+        percentage: {type: number, nullable: true}
+        status: {type: string, enum: [verified, provisional, pending_verification]}
+        source: {type: string, enum: [gazette, self_reported]}
+        subjects:
+          type: array
+          items:
+            type: object
+            properties:
+              subject: {type: string}
+              marks_obtained: {type: integer}
+              marks_total: {type: integer}
+    FetchResultsResponse:
+      type: object
+      properties:
+        results: {type: array, items: {$ref: '#/components/schemas/ResultRecord'}}
+    ManualResultRequest:
+      type: object
+      required: [level, board, roll_number, year, marks_obtained, marks_total, result_card]
+      properties:
+        level: {$ref: '#/components/schemas/Level'}
+        board: {type: string}
+        roll_number: {type: integer}
+        year: {type: integer}
+        marks_obtained: {type: integer}
+        marks_total: {type: integer}
+        result_card: {type: string, format: binary, description: Result card or IBCC equivalence certificate}
+    InterestsRequest:
+      type: object
+      required: [fields]
+      properties:
+        fields: {type: array, items: {type: string}}
+        questionnaire_answers: {type: object, additionalProperties: true}
+    InterestsResponse:
+      type: object
+      properties:
+        eligible_fields: {type: array, items: {type: string}}
+        hidden_fields:
+          type: array
+          items:
+            type: object
+            properties:
+              field: {type: string}
+              reason: {type: string}
+    University:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        city: {type: string}
+        sector: {type: string, enum: [public, private]}
+        hec_recognised: {type: boolean}
+        hostel_available: {type: boolean}
+        source_url: {type: string, format: uri}
+        last_verified_date: {type: string, format: date}
+    EntryTest:
+      type: object
+      required: [test_name, year]
+      properties:
+        test_name: {type: string}
+        year: {type: integer}
+        score: {type: number, nullable: true}
+        total: {type: number, nullable: true}
+    Program:
+      type: object
+      properties:
+        id: {type: integer}
+        university: {type: string}
+        name: {type: string}
+        accreditation:
+          type: object
+          properties:
+            body: {type: string}
+            status: {type: string, enum: [not_required, accredited, not_accredited]}
+        eligibility:
+          type: object
+          properties:
+            required_groups: {type: array, items: {type: string}}
+            min_percentage: {type: number, nullable: true}
+        merit_formula:
+          type: object
+          properties: {matric: {type: number}, inter: {type: number}, test: {type: number}}
+        aggregate: {type: number, nullable: true}
+        test_status: {type: string, enum: [not_required, taken, pending]}
+        past_merits:
+          type: array
+          items:
+            type: object
+            properties:
+              year: {type: integer}
+              category: {type: string}
+              closing_merit: {type: number}
+              source_url: {type: string, format: uri}
+              last_verified_date: {type: string, format: date}
+        fees:
+          type: object
+          properties: {admission: {type: integer}, per_semester: {type: integer}, hostel: {type: integer}}
+        seats: {type: integer, nullable: true}
+        deadline: {type: string, format: date, nullable: true}
+        warning: {type: string, nullable: true}
+    ChancesResponse:
+      type: object
+      properties:
+        disclaimer: {type: string}
+        chances:
+          type: array
+          items:
+            type: object
+            properties:
+              program_id: {type: integer}
+              aggregate: {type: number}
+              last_closing_merit: {type: number, nullable: true}
+              chance_low: {type: integer}
+              chance_high: {type: integer}
+              category: {type: string, enum: [safe, likely, reach, unlikely]}
+              provisional: {type: boolean}
+              reason: {type: string}
+    RecommendationsResponse:
+      type: object
+      properties:
+        recommendations:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [rank, program_id, score, reason]
+            properties:
+              rank: {type: integer}
+              program_id: {type: integer}
+              score: {type: number}
+              category: {type: string}
+              reason: {type: string, minLength: 1}
+        balanced_list:
+          type: object
+          additionalProperties: {type: array, items: {type: integer}}
+    AlternatesResponse:
+      type: object
+      properties:
+        alternates:
+          type: array
+          items:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: [related_program_same_university, same_program_other_university, open_entry_test, later_phase, associate_degree, gap_year]}
+              program_id: {type: integer}
+              chance_low: {type: integer}
+              chance_high: {type: integer}
+              reason: {type: string}
+              detail: {type: string}
+        gap_year_plan:
+          type: object
+          properties:
+            target_category: {type: string}
+            improvements:
+              type: array
+              items:
+                type: object
+                properties: {subject: {type: string}, current: {type: number}, target: {type: number}}
+    Application:
+      type: object
+      properties:
+        id: {type: integer}
+        program_id: {type: integer}
+        status: {type: string, enum: [draft, awaiting_approval, approved, submitted, failed, withdrawn]}
+        missing_fields: {type: array, items: {type: string}}
+        payload: {type: object, additionalProperties: true}
+        external_ref: {type: string}
+    ChatAnswer:
+      type: object
+      required: [answer, refused, sources]
+      properties:
+        answer: {type: string}
+        refused: {type: boolean}
+        sources:
+          type: array
+          items:
+            type: object
+            properties:
+              url: {type: string, format: uri}
+              last_verified_date: {type: string, format: date}
