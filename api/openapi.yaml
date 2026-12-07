@@ -173,13 +173,14 @@ paths:
     post:
       tags: [results]
       operationId: submitManualResult
-      summary: Self-reported marks with a result-card upload for unsupported boards (A4, E2); labelled pending verification
+      summary: Self-reported marks for results not found or from unsupported boards (A4, E2); labelled pending verification. Result-card upload is not built yet.
       x-flow-step: 3
       requestBody:
         required: true
         content:
-          multipart/form-data:
+          application/json:
             schema: {$ref: '#/components/schemas/ManualResultRequest'}
+            example: {level: inter_2, board: Federal Board, roll_number: 55, year: 2026, marks_obtained: 900, marks_total: 1100, exam_group: ICS}
       responses:
         '201':
           description: Stored as pending verification.
@@ -218,6 +219,21 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /me:
+    get:
+      tags: [profile]
+      operationId: getMe
+      summary: Current profile, results, percentages, entry tests and shortlist (lets the client resume)
+      x-flow-step: 4
+      responses:
+        '200':
+          description: Profile state.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+              example: {profile: {identity_verified: true, full_name: Ali Raza}, results: [], percentages: {matric: 84.17, inter: 84.55, provisional: false, group: ICS}, entry_tests: [], shortlist: []}
+        '401': {$ref: '#/components/responses/Unauthorized'}
         '500': {$ref: '#/components/responses/ServerError'}
   /profile/interests:
     put:
@@ -442,6 +458,21 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '422': {$ref: '#/components/responses/Unprocessable'}
         '500': {$ref: '#/components/responses/ServerError'}
+  /applications/list:
+    get:
+      tags: [applications]
+      operationId: listApplications
+      summary: The student's applications and their status
+      x-flow-step: 10
+      responses:
+        '200':
+          description: Applications.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Application'}}
+              example: [{id: 3, program_id: 10, status: approved, missing_fields: [], payload: {}}]
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/ServerError'}
   /applications/{id}:
     get:
       tags: [applications]
@@ -632,12 +663,16 @@ components:
       properties:
         consent_id: {type: integer}
         cnic: {type: string, pattern: '^\d{13}$', description: CNIC or B-Form number}
-        mobile: {type: string, pattern: '^03\d{9}$'}
+        mobile: {type: string, description: "Any common format, e.g. 0300 1234567 or +92 300 1234567"}
+        name: {type: string, description: "Demo mode only: for CNICs the simulated NADRA does not know"}
+        father_name: {type: string}
+        date_of_birth: {type: string, format: date}
     VerifyCnicResponse:
       type: object
       properties:
         challenge_id: {type: integer}
         otp_expires_in: {type: integer, description: Seconds}
+        dev_otp: {type: string, description: "Demo mode only: stands in for the SMS gateway"}
     VerifyOtpRequest:
       type: object
       required: [challenge_id, code]
@@ -654,6 +689,7 @@ components:
             full_name: {type: string}
             father_name: {type: string}
             date_of_birth: {type: string, format: date}
+            identity_verified: {type: boolean}
     Level: {type: string, enum: [matric_9, matric_10, inter_1, inter_2]}
     FetchResultsRequest:
       type: object
@@ -697,7 +733,7 @@ components:
         results: {type: array, items: {$ref: '#/components/schemas/ResultRecord'}}
     ManualResultRequest:
       type: object
-      required: [level, board, roll_number, year, marks_obtained, marks_total, result_card]
+      required: [level, board, roll_number, year, marks_obtained, marks_total]
       properties:
         level: {$ref: '#/components/schemas/Level'}
         board: {type: string}
@@ -705,7 +741,7 @@ components:
         year: {type: integer}
         marks_obtained: {type: integer}
         marks_total: {type: integer}
-        result_card: {type: string, format: binary, description: Result card or IBCC equivalence certificate}
+        exam_group: {type: string, description: Required for Intermediate levels}
     InterestsRequest:
       type: object
       required: [fields]

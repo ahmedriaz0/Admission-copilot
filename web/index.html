@@ -120,15 +120,22 @@ const steps = {
 <div><label>Year</label><input type="number" class="year" value="${[2024,2025,2026][i]}"></div></div>
 ${lv === "inter_2" ? `<label class="check"><input type="checkbox" id="await"> <span>My Part-II result has not been announced yet. We will use Part-I and label chances "provisional".</span></label>` : ""}`).join("")}
 <p class="hint">Demo: fill with <button class="link" data-act="fillrolls">my demo roll numbers</button> or <button class="link" data-act="fillwrong">another student's roll (to see a name mismatch)</button>.</p>
-<div id="msg"></div></div>${nav(2, "Find my results", "fetch")}`,
+<p class="hint">Not in the gazette data, or another board? <button class="link" data-act="manual">Enter my marks manually</button> (labelled unverified).</p>
+<div id="msg"></div></div>
+<div class="card" id="manualcard" hidden><h2 style="margin-top:0">Enter your marks yourself</h2><p class="hint">For results we can't find (or other boards). These are labelled <b>self-reported, pending verification</b>. The result-card upload is not built yet.</p>
+${[["matric_10","Matric (10th)",1200,0],["inter_1","Intermediate Part-I",550,1],["inter_2","Intermediate Part-II (optional)",550,2]].map(([lv,t,tot,i]) => `<h2>${t}</h2><div class="row" data-mlevel="${lv}">
+<div><label>Board</label><input type="text" class="mboard" value="BISE Lahore"></div><div><label>Roll number</label><input type="number" class="mroll"></div><div><label>Year</label><input type="number" class="myear" value="${[2024,2025,2026][i]}"></div>
+<div><label>Marks obtained</label><input type="number" class="mgot" min="0"></div><div><label>Out of</label><input type="number" class="mtot" value="${tot}" min="1"></div>
+${lv !== "matric_10" ? `<div><label>Group</label><select class="mgroup"><option>ICS</option><option>Pre-Engineering</option><option>Pre-Medical</option><option>I.Com</option><option>FA</option></select></div>` : ""}</div>`).join("")}
+<div id="mmsg"></div><div class="actions"><button class="primary" data-act="savemanual">Use these marks</button></div></div>${nav(2, "Find my results", "fetch")}`,
 
 4: async () => {
   const me = (await api("GET", "me")).data; S.me = me; save();
   const r = Object.fromEntries(me.results.map(x => [x.level, x]));
-  const row = (t, x) => `<tr><td>${t}</td><td>${x ? esc(x.board) + " · roll " + x.roll_number + " · " + x.year : "–"}</td><td>${x ? x.marks_obtained + " / " + x.marks_total : "Awaited"}</td><td>${x ? pct(x.percentage) : ""}</td></tr>`;
-  return `<h1>Is this you?</h1><p class="lead">Marks come straight from the gazette. You can't edit them, which keeps every application honest.</p>
-<div class="card"><dl class="kv"><dt>Name</dt><dd>${esc(me.profile.full_name)}</dd><dt>Father's name</dt><dd>${esc(me.profile.father_name)}</dd><dt>Intermediate group</dt><dd>${esc(me.percentages.group)}</dd></dl>
-<div class="tablewrap"><table><thead><tr><th>Exam</th><th>Record</th><th>Marks</th><th>%</th></tr></thead><tbody>${row("Matric", r.matric_10)}${row("Part-I", r.inter_1)}${row("Part-II", r.inter_2)}</tbody></table></div>
+  const row = (t, x) => `<tr><td>${t}</td><td>${x ? esc(x.board) + " · roll " + x.roll_number + " · " + x.year : "–"}</td><td>${x ? x.marks_obtained + " / " + x.marks_total : "Awaited"}</td><td>${x ? pct(x.percentage) : ""}</td><td>${x ? (x.status === "verified" ? `<span class="pill safe">Gazette verified</span>` : `<span class="pill reach">Self-reported, pending verification</span>`) : ""}</td></tr>`;
+  return `<h1>Is this you?</h1><p class="lead">${me.results.some(x => x.status !== "verified") ? "Some marks are self-reported and not yet verified against the gazette, so chances and applications using them are marked unverified. Gazette-matched marks can't be edited." : "Marks come straight from the gazette. You can't edit them, which keeps every application honest."}</p>
+<div class="card"><dl class="kv"><dt>Name</dt><dd>${esc(me.profile.full_name)} ${me.profile.identity_verified ? `<span class="pill safe">Identity verified (simulated NADRA)</span>` : `<span class="pill reach">Identity unverified</span>`}</dd><dt>Father's name</dt><dd>${esc(me.profile.father_name)}</dd><dt>Intermediate group</dt><dd>${esc(me.percentages.group)}</dd></dl>
+<div class="tablewrap"><table><thead><tr><th>Exam</th><th>Record</th><th>Marks</th><th>%</th><th>Status</th></tr></thead><tbody>${row("Matric", r.matric_10)}${row("Part-I", r.inter_1)}${row("Part-II", r.inter_2)}</tbody></table></div>
 ${me.percentages.provisional ? `<div class="note"><b>Provisional.</b> Part-II is awaited, so chances use Part-I and will be labelled provisional.</div>` : ""}
 <div id="flag" hidden><label for="flagnote">What looks wrong?</label><textarea id="flagnote" rows="2"></textarea><div class="actions"><button class="primary" data-act="sendflag">Send for review</button></div></div><div id="msg"></div></div>
 <div class="actions"><button class="ghost" data-act="go" data-n="3">Back</button><button class="primary" data-act="confirm">Yes, this is correct</button><button class="ghost" data-act="flag">Something is wrong</button></div>`;
@@ -213,7 +220,9 @@ ${nav(9, "Save shortlist and finish", "finish")}`;
 };
 
 const idForm = () => `<label for="cnic">CNIC or B-Form number</label><input type="text" id="cnic" inputmode="numeric" placeholder="35202-1234567-1" autocomplete="off">
-<label for="mobile">Mobile number</label><input type="tel" id="mobile" placeholder="03001234567" value="03001234567">
+<label for="mobile">Mobile number</label><input type="tel" id="mobile" placeholder="0300 1234567 or +92 300 1234567">
+<div id="selfid" hidden><div class="note"><b>NADRA is simulated</b> and only knows the demo students. To try the app as yourself, enter your details below. Your profile will be labelled <b>identity unverified</b>.</div>
+<div class="row"><div><label for="sname">Full name</label><input type="text" id="sname" autocomplete="name"></div><div><label for="sfather">Father's name</label><input type="text" id="sfather"></div><div><label for="sdob">Date of birth</label><input type="date" id="sdob"></div></div></div>
 <p class="hint">Demo students: ${Object.entries(DEMO).map(([k, d]) => `<button class="link" data-act="demo" data-k="${k}">${d.label}</button>`).join(" · ")}</p>
 <div class="actions"><button class="primary" data-act="verifycnic" id="next">Send code</button></div>`;
 const otpForm = () => `<div class="note">Code sent to your mobile. <b>Demo:</b> no SMS is connected, so your code is <b>${esc(S.challenge.dev_otp)}</b>.</div>
@@ -244,7 +253,10 @@ const actions = {
   },
   demo(b) { $("#cnic").value = DEMO[b.dataset.k].cnic; S.demo = b.dataset.k; save(); },
   async verifycnic(b) {
-    busy(b, true); const r = await api("POST", "auth/verify-cnic", {consent_id: S.consentId, cnic: $("#cnic").value.replace(/\D/g, ""), mobile: $("#mobile").value.trim()}); busy(b, false);
+    const body = {consent_id: S.consentId, cnic: $("#cnic").value.replace(/\D/g, ""), mobile: $("#mobile").value.trim()};
+    if (!$("#selfid").hidden) Object.assign(body, {name: $("#sname").value, father_name: $("#sfather").value, date_of_birth: $("#sdob").value});
+    busy(b, true); const r = await api("POST", "auth/verify-cnic", body); busy(b, false);
+    if (r.data?.code === "identity_details_required") { $("#selfid").hidden = false; $("#msg").innerHTML = ""; $("#sname").focus(); return; }
     if (!r.ok) return showErr(errBox(r));
     S.challenge = r.data; save(); render();
   },
@@ -265,8 +277,21 @@ const actions = {
     const exams = [...document.querySelectorAll("[data-level]")].map(d => ({level: d.dataset.level, board: $(".board", d).value, roll_number: $(".roll", d).value, year: $(".year", d).value}))
       .filter(e => !(e.level === "inter_2" && ($("#await").checked || !e.roll_number)));
     busy(b, true); const r = await api("POST", "results/fetch", {exams}); busy(b, false);
-    if (!r.ok) return showErr(errBox(r) + (r.data?.code === "result_not_found" ? `<p class="hint">If it still can't be found, manual entry with a result-card upload is planned (not built yet).</p>` : r.data?.code === "name_mismatch" ? `<p class="hint">The name on that gazette record doesn't match your verified identity, so we did not link it. A reviewer will look at it.</p>` : ""));
+    if (!r.ok) return showErr(errBox(r) + (r.data?.code === "result_not_found" ? `<p class="hint"><button class="link" data-act="manual">Enter my marks manually</button> (labelled unverified).</p>` : r.data?.code === "name_mismatch" ? `<p class="hint">The name on that gazette record doesn't match your verified identity, so we did not link it. A reviewer will look at it.</p>` : ""));
     go(4);
+  },
+  manual() { $("#manualcard").hidden = false; $("#manualcard").scrollIntoView({behavior: "smooth"}); },
+  async savemanual(b) {
+    const rows = [...document.querySelectorAll("[data-mlevel]")].filter(d => $(".mgot", d).value !== "" || $(".mroll", d).value !== "");
+    if (!rows.length) return ($("#mmsg").innerHTML = `<div class="err" role="alert">Enter at least Matric and Part-I.</div>`);
+    busy(b, true);
+    for (const d of rows) {
+      const body = {level: d.dataset.mlevel, board: $(".mboard", d).value, roll_number: $(".mroll", d).value, year: $(".myear", d).value, marks_obtained: $(".mgot", d).value, marks_total: $(".mtot", d).value};
+      if ($(".mgroup", d)) body.exam_group = $(".mgroup", d).value;
+      const r = await api("POST", "results/manual", body);
+      if (!r.ok) { busy(b, false); return ($("#mmsg").innerHTML = errBox(r)); }
+    }
+    busy(b, false); go(4);
   },
   flag() { $("#flag").hidden = false; $("#flagnote").focus(); },
   async sendflag() { const r = await api("POST", "results/confirm", {confirmed: false, flag_note: $("#flagnote").value}); showErr(r.ok ? `<div class="note">Thanks. A reviewer will check your record (ref ${r.data.review_id}).</div>` : errBox(r)); },

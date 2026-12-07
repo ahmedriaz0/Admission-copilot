@@ -8,6 +8,7 @@ urlpatterns = [
     path("auth/verify-otp", v.verify_otp),
     path("auth/resend-otp", v.resend_otp),
     path("results/fetch", v.fetch_results),
+    path("results/manual", v.manual_result),
     path("results/confirm", v.confirm_results),
     path("me", v.me),
     path("profile/interests", v.set_interests),

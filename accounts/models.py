@@ -61,6 +61,8 @@ class OtpChallenge(models.Model):
 
     target_hash = models.CharField(max_length=64, db_index=True)  # lookup_hash(mobile)
     cnic_hash = models.CharField(max_length=64, blank=True)  # which pending signup this code belongs to
+    cnic_enc = EncryptedTextField(null=True, blank=True)
+    identity = models.JSONField(default=dict, blank=True)  # name, father_name, date_of_birth, verified
     mobile_enc = EncryptedTextField(null=True, blank=True)
     consent = models.ForeignKey(ConsentLog, on_delete=models.SET_NULL, null=True, blank=True)
     purpose = models.CharField(max_length=20)  # "student" | "guardian"

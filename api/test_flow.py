@@ -88,12 +88,40 @@ class FlowTests(TestCase):
         s, r = self.call("post", "auth/verify-cnic", {"consent_id": c["consent_id"], "cnic": "3520212345671", "mobile": "12345"})
         self.assertEqual((s, "mobile" in r["fields"]), (422, True))
 
+    @override_settings(ALLOW_UNVERIFIED_IDENTITY=True)
+    def test_real_person_self_declared_with_manual_marks(self):
+        _, c = self.call("post", "consent", {"policy_version": "1", "granted": True})
+        body = {"consent_id": c["consent_id"], "cnic": "3520211112222", "mobile": "+92 300 7654321"}
+        s, r = self.call("post", "auth/verify-cnic", body)
+        self.assertEqual((s, r["code"]), (422, "identity_details_required"))
+        s, v = self.call("post", "auth/verify-cnic", {**body, "name": "Hina Malik", "father_name": "Malik Aslam", "date_of_birth": "2008-05-01"})
+        self.assertEqual(s, 200, v)
+        _, t = self.call("post", "auth/verify-otp", {"challenge_id": v["challenge_id"], "code": v["dev_otp"]})
+        tok = t["access_token"]
+        self.assertFalse(t["profile"]["identity_verified"])
+        base = {"board": "BISE Lahore", "year": 2025}
+        for lv, roll, got, tot in (("matric_10", 1, 1000, 1200), ("inter_1", 2, 450, 550)):
+            s, r = self.call("post", "results/manual", {**base, "level": lv, "roll_number": roll, "marks_obtained": got, "marks_total": tot, "exam_group": "ICS"}, tok)
+            self.assertEqual((s, r["status"]), (201, "pending_verification"))
+        self.assertEqual(self.call("post", "results/manual", {**base, "level": "inter_1", "roll_number": 2, "marks_obtained": 900, "marks_total": 550, "exam_group": "ICS"}, tok)[0], 422)
+        self.call("put", "profile/interests", {"fields": ["computing_it"]}, tok)
+        s, recs = self.call("get", "recommendations", token=tok)
+        self.assertEqual(s, 200)
+        _, me = self.call("get", "me", token=tok)
+        self.assertEqual((me["profile"]["identity_verified"], me["percentages"]["provisional"]), (False, True))
+
+    @override_settings(ALLOW_UNVERIFIED_IDENTITY=False)
+    def test_unverified_identity_can_be_disabled(self):
+        _, c = self.call("post", "consent", {"policy_version": "1", "granted": True})
+        s, r = self.call("post", "auth/verify-cnic", {"consent_id": c["consent_id"], "cnic": "3520211112222", "mobile": "03007654321", "name": "X Y Z", "father_name": "A B C", "date_of_birth": "2008-05-01"})
+        self.assertEqual((s, r["code"]), (403, "verification_failed"))
+
     def test_name_mismatch_goes_to_review(self):
         tok = self.login("3520255555551")  # Usman claims Ali's matric roll
         s, r = self.fetch(tok, roll=123456)
         self.assertEqual((s, r["code"]), (422, "name_mismatch"))
 
-    @override_settings(LOCKOUT_ENABLED=True)
+    @override_settings(LOCKOUT_ENABLED=True, ALLOW_UNVERIFIED_IDENTITY=False)
     def test_preconditions(self):
         self.assertEqual(self.call("get", "recommendations")[0], 401)
         self.assertEqual(self.call("post", "consent", {"policy_version": "1", "granted": False})[0], 422)

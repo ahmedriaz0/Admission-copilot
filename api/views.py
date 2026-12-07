@@ -1,6 +1,6 @@
 """REST endpoints following api/openapi.yaml. Plain Django views to stay light; DRF can wrap them later.
 
-shortcut: NADRA is a mock with three demo identities; OTP is shown in the response when DEBUG (no SMS gateway);
+shortcut: NADRA is a mock (api/identity.py) with three demo identities, and in demo mode other people can self-declare an unverified identity; OTP is shown in the response when DEBUG (no SMS gateway);
 the chatbot and the guardian OTP are not built; approved applications are not submitted anywhere (PU adapter is D6.2).
 """
 import json
@@ -26,13 +26,8 @@ from catalog.models import Program
 from results.models import BoardResult, EntryTestScore, ReviewItem, StudentResult
 
 from . import engine
+from .identity import self_declared, verifier
 
-# Mock NADRA: cnic -> (name, father, dob)
-NADRA = {
-    "3520212345671": ("Ali Raza", "Raza Ahmed", "2008-03-14"),
-    "3520298765431": ("Sara Khan", "Imran Khan", "2008-09-02"),
-    "3520255555551": ("Usman Tariq", "Tariq Mehmood", "2008-01-20"),
-}
 LEVEL_CLASS = {"matric_10": 10, "inter_1": 11, "inter_2": 12}
 CNIC_RE, MOBILE_RE = re.compile(r"^\d{13}$"), re.compile(r"^03\d{9}$")
 
@@ -45,11 +40,6 @@ def normalize_mobile(raw):
 
 
 DISCLAIMER = "An estimate from past data, not a guarantee of admission."
-
-
-def demo_hint():
-    if settings.SHOW_DEV_OTP:  # demo mode only
-        return "Your phone number is fine. This CNIC is not one of the demo identities (NADRA is simulated). Use one of the demo students below."
 
 
 class ApiError(Exception):
@@ -121,7 +111,7 @@ def consent(request):
     return 201, {"consent_id": c.id, "guardian_otp_required": False}  # shortcut: guardian OTP not built
 
 
-def _send_otp(cnic_hash, mobile, consent_row, challenge=None):
+def _send_otp(cnic_hash, mobile, consent_row, challenge=None, cnic=None, identity=None):
     code = f"{random.randint(0, 999999):06d}"
     now = timezone.now()
     if challenge:
@@ -130,7 +120,7 @@ def _send_otp(cnic_hash, mobile, consent_row, challenge=None):
         challenge.save()
     else:
         challenge = OtpChallenge.objects.create(target_hash=lookup_hash(mobile), cnic_hash=cnic_hash, mobile_enc=mobile,
-                                                consent=consent_row, purpose="student", code_hash=lookup_hash(code),
+                                                consent=consent_row, purpose="student", cnic_enc=cnic, identity=identity or {}, code_hash=lookup_hash(code),
                                                 expires_at=now + timedelta(minutes=5))
     return challenge, code
 
@@ -152,11 +142,18 @@ def verify_cnic(request):
     fails = recent.count()
     if settings.LOCKOUT_ENABLED and fails >= 3:
         raise ApiError(403, "locked", "Too many failed attempts. Try again in 30 minutes.", attempts_left=0)
-    if cnic not in NADRA:
+    ident = verifier.lookup(cnic)
+    if not ident and settings.ALLOW_UNVERIFIED_IDENTITY:
+        if not b.get("name"):
+            raise ApiError(422, "identity_details_required", "NADRA is simulated and does not know this CNIC. Enter your details; your profile will be labelled unverified.")
+        ident = self_declared(b.get("name"), b.get("father_name"), b.get("date_of_birth"))
+        if not ident:
+            raise ApiError(422, "invalid", "Please fix the highlighted details.", fields={"name": ["Name, father's name and a valid date of birth are required."]})
+    if not ident:
         VerificationAttempt.objects.create(cnic_hash=h, succeeded=False)
-        raise ApiError(403, "verification_failed", demo_hint() or "Check the number or contact support.", **({"attempts_left": 2 - fails} if settings.LOCKOUT_ENABLED else {}))
+        raise ApiError(403, "verification_failed", "Check the number or contact support.", **({"attempts_left": 2 - fails} if settings.LOCKOUT_ENABLED else {}))
     VerificationAttempt.objects.create(cnic_hash=h, succeeded=True)
-    ch, code = _send_otp(h, mobile, consent_row)
+    ch, code = _send_otp(h, mobile, consent_row, cnic=cnic, identity=vars(ident))
     out = {"challenge_id": ch.id, "otp_expires_in": 300}
     if settings.SHOW_DEV_OTP:
         out["dev_otp"] = code  # stands in for the SMS gateway
@@ -176,8 +173,8 @@ def verify_otp(request):
         ch.wrong_attempts += 1
         ch.save(update_fields=["wrong_attempts"])
         raise ApiError(401, "otp_invalid", "Wrong or expired code.")
-    name, father, dob = next(v for k, v in NADRA.items() if lookup_hash(k) == ch.cnic_hash)
-    cnic = next(k for k in NADRA if lookup_hash(k) == ch.cnic_hash)
+    ident = ch.identity
+    name, father, dob, cnic = ident["name"], ident["father_name"], ident["date_of_birth"], ch.cnic_enc
     with transaction.atomic():
         user = User.objects.filter(cnic_hash=ch.cnic_hash).first()
         if not user:
@@ -185,7 +182,8 @@ def verify_otp(request):
             user.set_cnic(cnic)
             user.save()
         prof, _ = Profile.objects.get_or_create(user=user)
-        prof.full_name, prof.father_name, prof.date_of_birth, prof.identity_verified_at = name, father, dob, timezone.now()
+        prof.full_name, prof.father_name, prof.date_of_birth = name, father, dob
+        prof.identity_verified_at = timezone.now() if ident["verified"] else None
         prof.save()
         if ch.consent and not ch.consent.user:
             ch.consent.user = user
@@ -193,7 +191,7 @@ def verify_otp(request):
         ch.consumed_at = timezone.now()
         ch.save(update_fields=["consumed_at"])
     return {"access_token": signing.dumps({"uid": user.id}, salt="auth"),
-            "profile": {"full_name": name, "father_name": father, "date_of_birth": dob}}
+            "profile": {"full_name": name, "father_name": father, "date_of_birth": dob, "identity_verified": ident["verified"]}}
 
 
 @endpoint("POST", auth=False)
@@ -254,6 +252,30 @@ def fetch_results(request):
 
 
 @endpoint("POST")
+def manual_result(request):
+    """E2/A4: marks typed by the student. Labelled pending verification everywhere.
+
+    shortcut: the result-card / IBCC certificate upload is not stored yet; a reviewer would need it to verify.
+    """
+    b = request.json
+    need(b, "level", "board", "roll_number", "year", "marks_obtained", "marks_total")
+    if b["level"] not in engine.TOTALS:
+        raise ApiError(422, "invalid", "Validation failed.", fields={"level": ["Unknown exam level."]})
+    try:
+        roll, year, got, total = (int(b[k]) for k in ("roll_number", "year", "marks_obtained", "marks_total"))
+    except (TypeError, ValueError):
+        raise ApiError(422, "invalid", "Validation failed.", fields={"marks_obtained": ["Numbers only."]})
+    if not 0 <= got <= total or total <= 0:
+        raise ApiError(422, "invalid", "Validation failed.", fields={"marks_obtained": ["Marks must be between 0 and the total."]})
+    if b["level"] in ("inter_1", "inter_2") and not b.get("exam_group"):
+        raise ApiError(422, "invalid", "Validation failed.", fields={"exam_group": ["Intermediate group is required."]})
+    r, _ = BoardResult.objects.update_or_create(profile=request.profile, level=b["level"], defaults=dict(
+        board=b["board"], roll_number=roll, year=year, exam_group=b.get("exam_group", ""), marks_obtained=got, marks_total=total,
+        source="self_reported", status="pending_verification", gazette_record_id=None))
+    return 201, _result_json(r)
+
+
+@endpoint("POST")
 def confirm_results(request):
     if "confirmed" not in request.json:
         raise ApiError(400, "bad_request", "confirmed is required.")
@@ -268,7 +290,7 @@ def me(request):
     """Resume state for the UI (not in the OpenAPI contract yet)."""
     p = request.profile
     m, i, prov = engine.student_percentages(p)
-    return {"profile": {"full_name": p.full_name, "father_name": p.father_name, "date_of_birth": str(p.date_of_birth),
+    return {"profile": {"identity_verified": p.identity_verified_at is not None, "full_name": p.full_name, "father_name": p.father_name, "date_of_birth": str(p.date_of_birth),
                         "interest_fields": p.interest_fields},
             "results": [_result_json(r) for r in p.board_results.order_by("level")],
             "percentages": {"matric": m, "inter": i, "provisional": prov, "group": engine.inter_group(p)},
