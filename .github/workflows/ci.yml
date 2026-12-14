@@ -16,6 +16,14 @@ jobs:
       DB_USER: admission
       DB_PASSWORD: admission
       DB_HOST: localhost
+      # Throwaway CI-only values. None of these is a real secret; production values live outside the repo.
+      DJANGO_DEBUG: "0"
+      DEMO_MODE: "0"
+      DJANGO_SECRET_KEY: ci-only-fake-secret-key-not-for-any-real-use
+      FIELD_ENCRYPTION_KEY: Y2ktb25seS1mYWtlLWtleS1ub3Qtc2VjcmV0LTAwMDA=  # base64 of 32 fake bytes
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      IDENTITY_BACKEND: none
+      SMS_BACKEND: none
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
