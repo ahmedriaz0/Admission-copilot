@@ -26,6 +26,7 @@ urlpatterns = [
     path("applications/<int:pk>", v.application),
     path("applications/<int:pk>/approve", v.approve_application),
     path("applications/<int:pk>/withdraw", v.withdraw_application),
+    path("applications/<int:pk>/datapack", v.datapack),
     path("chatbot/query", v.chatbot),
     path("report", v.report),
     path("user/delete-account", v.delete_account),

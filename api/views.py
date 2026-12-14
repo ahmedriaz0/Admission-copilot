@@ -22,6 +22,7 @@ from accounts.crypto import lookup_hash
 from accounts.erasure import erase_student
 from accounts.models import ConsentLog, OtpChallenge, Profile, User, VerificationAttempt
 from applications.models import Application, AuditTrail, Reminder, Shortlist
+from applications import datapack as datapack_mod
 from applications.validation import validate_application_payload
 from catalog.models import Program
 from results import gazette, storage
@@ -703,6 +704,33 @@ def approve_application(request, pk):
     return 202, _app_json(a, note="Your approval is recorded. Submission to the university is not enabled yet, so nothing has been sent.")
 
 
+@endpoint("GET")
+def datapack(request, pk):
+    """Guided mode (D6.3): pre-filled PDF or JSON for submitting by hand on the official portal. No adapter, no submission."""
+    _guardian_gate(request.profile)
+    a = _own_app(request, pk)
+    if a.status != "approved":
+        raise ApiError(422, "not_approved", "Approve the application first: a data pack is only made for approved applications.")
+    fmt = request.GET.get("format", "pdf")
+    if fmt not in ("pdf", "json"):
+        raise ApiError(422, "invalid", "Validation failed.", fields={"format": ["Use pdf or json."]})
+    fresh = _payload(request.profile, a.program)
+    if {k: v for k, v in a.payload.items() if k != "approval"} != fresh:
+        raise ApiError(409, "payload_stale", "Your records changed after you approved this application. Withdraw it and apply again.")
+    try:
+        content = datapack_mod.to_json(a) if fmt == "json" else datapack_mod.build_pdf(a)
+    except ValidationError as e:
+        raise ApiError(422, "invalid", "Validation failed.", fields={"payload": e.messages})
+    if a.mode != "data_pack":
+        a.mode = "data_pack"
+        a.save(update_fields=["mode"])
+    AuditTrail.objects.create(actor=request.user_obj, action="application.datapack", object_type="application", object_id=str(a.pk),
+                              metadata={"format": fmt})
+    r = HttpResponse(content, content_type="application/pdf" if fmt == "pdf" else "application/json")
+    r["Content-Disposition"] = f'attachment; filename="application-{a.pk}.{fmt}"'
+    r["Cache-Control"] = "no-store"
+    r["X-Content-Type-Options"] = "nosniff"
+    return r
 
 
 @endpoint("POST")
