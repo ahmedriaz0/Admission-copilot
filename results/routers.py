@@ -4,7 +4,7 @@ from django.conf import settings
 class GazetteRouter:
     """Reads of StudentResult go to the read-only gazette database when one is configured. Nothing is ever migrated there."""
 
-    TABLES = ("student_results",)
+    TABLES = ("student_results", "student_subject_marks")
 
     def db_for_read(self, model, **hints):
         if model._meta.db_table in self.TABLES and "gazette" in settings.DATABASES:

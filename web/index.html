@@ -64,7 +64,8 @@ dialog::backdrop{background:#0008}
 </head>
 <body>
 <header><b>Admission Copilot</b><span>Honest admission guidance for Pakistani students</span></header>
-<div class="demo"><b>Demo data.</b> Universities, merits and fees are illustrative placeholders, not official figures. Identity (NADRA), SMS and the gazette database are simulated.</div>
+<div class="demo" id="readybar" hidden role="status" style="background:#fdecea;border-color:#f1b5ae;color:#7a1c12"></div>
+<div class="demo" id="demobar" hidden><b>Demo mode.</b> Universities, merits and fees are illustrative placeholders, not official figures. Identity (NADRA), SMS and the gazette database are simulated.</div>
 <main id="app"></main>
 <dialog id="dlg"></dialog>
 
@@ -115,7 +116,7 @@ const steps = {
 ${S.guardian ? `<div class="note" id="gotp"><b>Parent or guardian code.</b> We sent a code to your parent or guardian's mobile.${S.guardian.dev_otp ? ` <b>Demo:</b> no SMS is connected, so the code is <b>${esc(S.guardian.dev_otp)}</b>.` : ""}
 <label for="gcode">Their 6-digit code</label><input type="text" id="gcode" inputmode="numeric" maxlength="6" autocomplete="off">
 <div class="actions"><button class="primary" data-act="verifyguardian">Confirm</button><button class="ghost" data-act="resendg">Resend code</button></div></div>` : ""}
-<div id="msg"></div></div>${S.guardian ? "" : nav(0, "Get started", "consent")}`,
+<div id="msg"></div></div>${S.guardian ? "" : blocked() ? `<div class="note"><b>Sign-up is not available yet.</b> Please come back later.</div>` : nav(0, "Get started", "consent")}`,
 
 2: () => `<h1>Verify who you are</h1><p class="lead">We confirm your CNIC (or B-Form) and send a code to your mobile.</p>
 <div class="card" id="idcard">${S.challenge ? otpForm() : idForm()}<div id="msg"></div></div>`,
@@ -160,6 +161,7 @@ ${nav(4, "Continue", "interests")}`,
   const list = r.data || [];
   return `<h1>Choose universities</h1><p class="lead">Select up to 10. Showing universities with programs you're eligible for in ${S.eligible.map(f => FIELDS[f]).join(", ")}.</p>
 <div class="card"><div class="row"><div><label for="f-sector">Sector</label><select id="f-sector" data-act="refilter"><option value="">Public and private</option><option value="public" ${sec==="public"?"selected":""}>Public</option><option value="private" ${sec==="private"?"selected":""}>Private</option></select></div></div></div>
+${!list.length ? `<div class="card"><b>${(CFG.not_ready || []).includes("catalog") ? "There are no programs to show yet." : "No universities match these filters."}</b> ${(CFG.not_ready || []).includes("catalog") ? NOT_READY.catalog : ""}</div>` : ""}
 <div class="grid2">${list.map(u => `<label class="card check" style="margin:0;cursor:pointer"><input type="checkbox" class="uni" value="${u.id}" ${S.unis.includes(u.id) ? "checked" : ""}><span><b>${esc(u.name)}</b><br><span class="hint">${esc(u.city)} · ${u.sector} · ${u.hostel_available ? "hostel" : "no hostel"} · HEC ${u.hec_recognised ? "recognised" : "not recognised"}<br>Checked ${esc(u.last_verified_date)} · <a href="${esc(u.source_url)}" target="_blank" rel="noopener">source</a></span></span></label>`).join("") || `<div class="card">No universities match.</div>`}</div><div id="msg"></div>${nav(5, "Continue", "unis")}`;
 },
 
@@ -240,10 +242,25 @@ const otpForm = () => `<div class="note">We sent a code to your mobile.${S.chall
 <div class="actions"><button class="primary" data-act="verifyotp" id="next">Verify</button><button class="ghost" data-act="resend">Resend code</button><button class="ghost" data-act="restart">Use another CNIC</button></div>`;
 
 /* ---------- render ---------- */
-let CFG = {demo: false};
+let CFG = {demo: false, not_ready: []};
+const NOT_READY = {
+  identity: "identity checking has not been set up",
+  sms: "we cannot send verification codes",
+  catalog: "University data has not been loaded yet, so there are no programs to show.",
+  gazette: "The official results database cannot be reached right now. You can still type your marks in by hand.",
+  chance_model: "Chance estimates are not ready yet. You can still explore programs, fees and deadlines.",
+};
+const readyMsgs = () => {
+  const nr = CFG.not_ready || [], why = nr.filter(c => c === "identity" || c === "sms").map(c => NOT_READY[c]);
+  return [...(why.length ? [`Sign-up is not available yet: ${why.join(" and ")}.`] : []), ...nr.filter(c => c !== "identity" && c !== "sms").map(c => NOT_READY[c])];
+};
+const blocked = () => (CFG.not_ready || []).some(c => c === "identity" || c === "sms");
 async function render() {
   const n = S.step;
   if (!render.booted) { CFG = (await api("GET", "config")).data || CFG; $("#demobar").hidden = !CFG.demo; render.booted = true; }
+  const nr = CFG.not_ready || [];
+  $("#readybar").hidden = !nr.length;
+  $("#readybar").innerHTML = nr.length ? `<b>Not ready yet.</b> ${readyMsgs().join(" ")}` : "";
   $("#app").innerHTML = `<div class="progress" aria-hidden="true">${STEPS.map((_, i) => `<i class="${i + 1 < n ? "done" : i + 1 === n ? "now" : ""}"></i>`).join("")}</div><div class="stepline">Step ${n} of ${STEPS.length} · ${STEPS[n - 1]}</div><div id="page"><div class="spin">Loading…</div></div>`;
   $("#page").innerHTML = await steps[n]();
   if (n === 5) syncChips();
@@ -349,7 +366,15 @@ const actions = {
     const r = await api("GET", "guidance/alternates", null, {program_id: b.dataset.id});
     const d = r.data, g = d?.gap_year_plan;
     openDlg(`<h2 style="margin-top:0">Other paths</h2>${(d?.alternates || []).map(a => `<div class="card"><b>${esc(a.program || a.type.replaceAll("_", " "))}</b> ${a.chance_low != null ? `<span class="pill likely">${a.chance_low}–${a.chance_high}%</span>` : ""}<br>${esc(a.reason || a.detail)}</div>`).join("") || "<p>No better-matched alternatives in the demo catalog.</p>"}
-${g ? `<div class="card"><b>Gap-year plan</b><br>To reach a "${g.target}" chance next year you would need about <b>${g.inter_points_needed} more percentage points</b> in your Intermediate result (aggregate gap ${g.aggregate_gap}). Improve the subjects with the most room: this is a rough guide until the per-subject planner (D4.3) is built.</div>` : ""}<div class="actions"><button class="ghost" data-act="close">Close</button></div>`);
+${g ? `<div class="card"><b>Gap-year plan</b> <span class="pill ${g.basis === "per_subject" ? "likely" : "gray"}">${g.basis === "per_subject" ? "Subject by subject" : g.basis === "overall_estimate" ? "Overall estimate" : "Not applicable"}</span><p>${esc(g.note)}</p>
+${g.improvements?.length ? `<div class="tablewrap"><table><thead><tr><th>Subject</th><th>Now</th><th>Aim for</th></tr></thead><tbody>${g.improvements.map(i => `<tr><td>${esc(i.subject)} <span class="hint">(${i.part === "inter_1" ? "Part-I" : "Part-II"})</span></td><td>${i.current_marks}/${i.marks_total} (${i.current}%)</td><td><b>${i.target_marks}/${i.marks_total}</b> (${i.target}%)</td></tr>`).join("")}</tbody></table></div>` : ""}
+<p class="hint">Aggregate gap: ${g.aggregate_gap} points. A rough guide, not a promise: next year's closing merit may move.</p></div>` : ""}<div class="actions"><button class="ghost" data-act="close">Close</button></div>`);
+  },
+  async ask() {
+    const q = $("#chatq").value.trim(), out = $("#chata");
+    if (!q) return;
+    const r = await api("POST", "chatbot/query", {question: q});
+    out.innerHTML = !r.ok ? errBox(r) : `<p>${esc(r.data.answer)}</p>${r.data.sources.map((s, i) => `<div class="hint">[${i + 1}] <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a> (checked ${esc(s.last_verified_date)})</div>`).join("")}`;
   },
   async apply(b) {
     const r = await api("POST", "applications", {program_id: +b.dataset.id});

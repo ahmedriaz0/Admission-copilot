@@ -499,7 +499,7 @@ paths:
                 alternates:
                   - {type: related_program_same_university, program_id: 13, chance_low: 80, chance_high: 90, reason: "Same subject requirements, strong job demand."}
                   - {type: open_entry_test, detail: "NAT registration closes 2026-08-01; eligible for 6 more programs."}
-                gap_year_plan: {target_category: likely, improvements: [{subject: Mathematics, current: 70, target: 85}]}
+                gap_year_plan: {target_category: likely, basis: per_subject, feasible: true, aggregate_gap: 3.1, inter_points_needed: 6.2, recover_share_percent: 41.0, improvements: [{part: inter_1, subject: Mathematics, current: 70, target: 85, current_marks: 140, target_marks: 170, marks_total: 200}], note: "To reach a 'likely' chance you need about 34 more Intermediate marks."}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -974,13 +974,28 @@ components:
               detail: {type: string}
         gap_year_plan:
           type: object
+          nullable: true
+          description: "Null when no plan is needed (already likely or better) or no chance can be computed. Per-subject when the gazette provided subject marks; otherwise an overall estimate (basis says which, note explains)."
           properties:
             target_category: {type: string}
+            basis: {type: string, enum: [per_subject, overall_estimate, none]}
+            feasible: {type: boolean, description: "False when even full marks in the improvable subjects would not reach the target."}
+            aggregate_gap: {type: number, description: "Aggregate points still needed to reach the target."}
+            inter_points_needed: {type: number, nullable: true, description: "The same gap expressed as Intermediate percentage points."}
+            recover_share_percent: {type: number, description: "Per-subject plans: the share of lost marks that must be won back in each listed subject."}
+            note: {type: string}
             improvements:
               type: array
               items:
                 type: object
-                properties: {subject: {type: string}, current: {type: number}, target: {type: number}}
+                properties:
+                  part: {type: string, enum: [inter_1, inter_2]}
+                  subject: {type: string}
+                  current: {type: number, description: percent of the subject total}
+                  target: {type: number, description: percent of the subject total}
+                  current_marks: {type: integer}
+                  target_marks: {type: integer}
+                  marks_total: {type: integer}
     Application:
       type: object
       properties:

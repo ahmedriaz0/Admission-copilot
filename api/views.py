@@ -27,7 +27,7 @@ from catalog.models import Program
 from results import gazette, storage
 from results.models import BoardResult, EntryTestScore, ResultCard, ReviewItem, SubjectMark
 
-from . import engine
+from . import engine, readiness
 from .identity import IdentityUnavailable, get_verifier, self_declared
 from .ratelimit import RateLimited, client_ip, hit
 from .sms import SmsUnavailable, send_sms
@@ -316,6 +316,9 @@ def fetch_results(request):
             board=rec.board, roll_number=roll, year=year, exam_group=rec.group or "", marks_obtained=rec.marks,
             marks_total=engine.TOTALS[e["level"]], source="gazette", status="verified", gazette_record_id=rec.id,
             father_name=rec.father_name or ""))
+        br.subjects.all().delete()
+        if rec.subjects:
+            SubjectMark.objects.bulk_create([SubjectMark(board_result=br, subject=s, marks_obtained=m, marks_total=t) for s, m, t in rec.subjects])
         ResultCard.objects.filter(board_result=br).delete()  # the gazette now vouches for it; keep no extra personal document
     rows = list(prof.board_results.order_by("level"))
     return {"results": [_result_json(r) for r in rows]}
@@ -341,6 +344,7 @@ def manual_result(request):
     r, _ = BoardResult.objects.update_or_create(profile=request.profile, level=b["level"], defaults=dict(
         board=b["board"], roll_number=roll, year=year, exam_group=b.get("exam_group", ""), marks_obtained=got, marks_total=total,
         source="self_reported", status="pending_verification", gazette_record_id=None))
+    r.subjects.all().delete()  # subject marks belonged to the replaced result
     return 201, _result_json(r)
 
 
@@ -748,7 +752,7 @@ def delete_account(request):
 @endpoint("GET", auth=False)
 def config(request):
     t = settings.CHANCE_THRESHOLDS
-    return {"demo": settings.DEMO_MODE, "chance_thresholds": {"safe": t[0], "likely": t[1], "reach": t[2]}}
+    return {"demo": settings.DEMO_MODE, "chance_thresholds": {"safe": t[0], "likely": t[1], "reach": t[2]}, "not_ready": readiness.student_not_ready()}
 
 
 @endpoint("GET", auth=False)

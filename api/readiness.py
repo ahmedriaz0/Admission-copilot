@@ -1,0 +1,147 @@
+"""Is the app ready to run for real students? Reports names and states only, never a secret value.
+
+Used by `python manage.py check_readiness` (everything) and by GET /api/v1/config (the cheap student-facing subset)."""
+import os
+from pathlib import Path
+
+from django.conf import settings
+from django.core.cache import cache
+from django.db import DatabaseError, connection
+from django.db.migrations.executor import MigrationExecutor
+
+OK, WARN, MISSING = "ok", "warn", "missing"
+# What a student can notice, by code. The UI turns each into a plain sentence.
+STUDENT_CODES = ("identity", "sms", "catalog", "gazette", "chance_model")
+
+
+def _c(code, state, detail, student=False):
+    return {"code": code, "state": state, "detail": detail, "student": student}
+
+
+def settings_checks():
+    out = []
+    out.append(_c("secret_key", MISSING if settings.SECRET_KEY == "dev-only-insecure-key" else OK,
+                  "DJANGO_SECRET_KEY is the built-in development key" if settings.SECRET_KEY == "dev-only-insecure-key" else "DJANGO_SECRET_KEY is set"))
+    zero = settings.FIELD_ENCRYPTION_KEY == b"\x00" * 32
+    out.append(_c("encryption_key", MISSING if zero else OK, "FIELD_ENCRYPTION_KEY is the built-in all-zero development key" if zero else "FIELD_ENCRYPTION_KEY is set"))
+    out.append(_c("debug", WARN if settings.DEBUG else OK, "DJANGO_DEBUG is on (fine for a local run, never in production)" if settings.DEBUG else "DJANGO_DEBUG is off"))
+    out.append(_c("demo_mode", MISSING if settings.DEMO_MODE else OK, "DEMO_MODE is on: simulations and placeholder data are active" if settings.DEMO_MODE else "DEMO_MODE is off"))
+    hosts = settings.ALLOWED_HOSTS
+    bad = [h for h in hosts if "yourdomain" in h or "example" in h]
+    local_only = set(hosts) <= {"localhost", "127.0.0.1", "[::1]"}
+    out.append(_c("allowed_hosts", MISSING if bad else WARN if local_only and not settings.DEBUG else OK,
+                  "DJANGO_ALLOWED_HOSTS still holds a placeholder name" if bad else
+                  "DJANGO_ALLOWED_HOSTS is only localhost" if local_only else "DJANGO_ALLOWED_HOSTS names a real host"))
+    pg = connection.vendor == "postgresql"
+    out.append(_c("database", OK if pg else WARN, "PostgreSQL" if pg else f"{connection.vendor} (acceptable for a local run only)"))
+    if not settings.DEBUG:
+        out.append(_c("https", OK if settings.SECURE_SSL_REDIRECT else MISSING, "HTTPS redirect is on" if settings.SECURE_SSL_REDIRECT else "SECURE_SSL_REDIRECT is off"))
+        out.append(_c("proxy", OK if settings.BEHIND_PROXY else WARN,
+                      "BEHIND_PROXY is on (client IPs come from the proxy header)" if settings.BEHIND_PROXY
+                      else "BEHIND_PROXY is off: behind Nginx every visitor would share one rate limit"))
+    root = Path(settings.PRIVATE_STORAGE_ROOT)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        ok = os.access(root, os.W_OK)
+    except OSError:
+        ok = False
+    out.append(_c("card_storage", OK if ok else MISSING, "PRIVATE_STORAGE_ROOT exists and is writable" if ok else "PRIVATE_STORAGE_ROOT cannot be created or written"))
+    out.append(_c("rate_limit", OK if settings.RATE_LIMIT_ENABLED else MISSING, "rate limiting is on" if settings.RATE_LIMIT_ENABLED else "RATE_LIMIT_ENABLED is off"))
+    return out
+
+
+def migrations_check():
+    try:
+        ex = MigrationExecutor(connection)
+        pending = ex.migration_plan(ex.loader.graph.leaf_nodes())
+    except DatabaseError:
+        return _c("migrations", MISSING, "the database cannot be read")
+    return _c("migrations", MISSING if pending else OK, f"{len(pending)} migration(s) not applied: run python manage.py migrate" if pending else "all migrations applied")
+
+
+def identity_check():
+    nadra, selfd = settings.IDENTITY_BACKEND == "nadra", settings.ALLOW_UNVERIFIED_IDENTITY
+    if settings.IDENTITY_BACKEND == "mock":
+        return _c("identity", MISSING, "IDENTITY_BACKEND=mock is a simulation", True)
+    if selfd:
+        return _c("identity", OK, "self-declared identity (labelled unverified)" + ("; NADRA slot is configured but has no client yet" if nadra else ""), True)
+    if nadra:
+        return _c("identity", MISSING, "IDENTITY_BACKEND=nadra but no NADRA client exists yet", True)
+    return _c("identity", MISSING, "no identity mode chosen (set ALLOW_UNVERIFIED_IDENTITY=1 for self-declared)", True)
+
+
+def sms_check():
+    b = settings.SMS_BACKEND
+    if b == "console":
+        return _c("sms", MISSING, "SMS_BACKEND=console only logs codes (demo)", True)
+    if b != "twilio":
+        return _c("sms", MISSING, "SMS_BACKEND is not twilio", True)
+    missing = [n for n in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM") if not getattr(settings, n, "")]
+    return _c("sms", MISSING if missing else OK, f"Twilio setting(s) empty: {', '.join(missing)}" if missing else "Twilio is configured (a test message is not sent)", True)
+
+
+def gazette_check():
+    from results.models import StudentResult
+    try:
+        StudentResult.objects.values("id")[:1].exists()
+        return _c("gazette", OK, "the gazette results table can be read", True)
+    except DatabaseError:
+        return _c("gazette", MISSING, "the gazette database cannot be reached or has no student_results table (students can still enter marks by hand)", True)
+
+
+def catalog_checks():
+    from catalog.models import ChanceModelFit, Merit, Program, University
+    unis = University.objects.filter(is_demo=False).count()
+    progs = Program.objects.filter(university__is_demo=False).count()
+    merits = Merit.objects.filter(program__university__is_demo=False).count()
+    years = {}
+    for pid, y in Merit.objects.filter(category="open", program__university__is_demo=False).values_list("program_id", "year"):
+        years.setdefault(pid, set()).add(y)
+    deep = sum(len(v) >= 3 for v in years.values())
+    out = [_c("catalog", OK if unis and progs else MISSING, f"{unis} universities, {progs} programs, {merits} merits (real, non-demo)" if unis and progs
+              else "no real universities and programs imported yet (see catalog/csv_templates/GUIDE.md)", True),
+           _c("merit_depth", OK if deep >= 15 else MISSING, f"{deep} program(s) with 3+ years of open merit; 15 are needed to train the chance model")]
+    fit = ChanceModelFit.objects.filter(usable=True, data_source="real").first()
+    out.append(_c("chance_model", OK if fit else MISSING, "a real chance model is trained" if fit else "no real chance model yet: chances and recommendations return 503", True))
+    return out
+
+
+def key_matches_data():
+    """The strongest check that the key and the data belong together: open one encrypted value and one stored card."""
+    from accounts.models import User
+    from results.models import ResultCard
+    from results import storage
+    try:
+        if User.objects.exclude(cnic_enc=None).exists() is False and not ResultCard.objects.exists():
+            return _c("key_matches_data", OK, "nothing encrypted yet to test against")
+        u = User.objects.exclude(cnic_enc=None).first()
+        if u:
+            u.cnic_enc  # decrypts on load
+        c = ResultCard.objects.first()
+        if c:
+            storage.load(c.storage_name)
+    except Exception:
+        return _c("key_matches_data", MISSING, "FIELD_ENCRYPTION_KEY / PRIVATE_STORAGE_ROOT do not open the stored data: wrong key, or the key and the data come from different backups")
+    return _c("key_matches_data", OK, "the encryption key opens the stored data")
+
+
+def full_report():
+    out = settings_checks() + [migrations_check()]
+    try:
+        out += [identity_check(), sms_check(), gazette_check()] + catalog_checks() + [key_matches_data()]
+    except DatabaseError:
+        out.append(_c("database_read", MISSING, "tables could not be read (run migrate)"))
+    return out
+
+
+def student_not_ready():
+    """Codes of things a student would run into. Cheap enough for /config; the slow ones are cached briefly."""
+    def compute():
+        checks = [identity_check(), sms_check()]
+        try:
+            checks += [gazette_check()] + catalog_checks()
+        except DatabaseError:
+            checks.append(_c("catalog", MISSING, "", True))
+        return [c["code"] for c in checks if c["student"] and c["state"] == MISSING]
+    ttl = settings.READINESS_CACHE_SECONDS
+    return cache.get_or_set("student_not_ready", compute, ttl) if ttl else compute()

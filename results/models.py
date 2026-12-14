@@ -26,6 +26,19 @@ class StudentResult(models.Model):
         db_table = "student_results"
 
 
+class StudentSubjectMark(models.Model):
+    """Read-only view of the parser's per-subject table (docs/gazette_parser_contract.md). May not exist until the parser ships it."""
+
+    result_id = models.BigIntegerField()  # student_results.id
+    subject = models.TextField()
+    marks = models.IntegerField(null=True)  # null = absent in this subject
+    marks_total = models.IntegerField()
+
+    class Meta:
+        managed = False
+        db_table = "student_subject_marks"
+
+
 class BoardResult(models.Model):
     """One exam result linked to a student's profile (Matric 9/10, Inter Part I/II)."""
 

@@ -8,7 +8,7 @@ from difflib import SequenceMatcher
 
 from django.db import connections, router
 
-from .models import StudentResult
+from .models import StudentResult, StudentSubjectMark
 
 THRESHOLD = 0.85
 
@@ -21,6 +21,7 @@ class Record:
     marks: int | None
     board: str
     group: str | None
+    subjects: list | None = None  # [(subject, marks, marks_total)]; None = the parser does not provide subject marks (or they failed the checks)
 
 
 def _has_father_column():
@@ -28,6 +29,22 @@ def _has_father_column():
     conn = connections[alias]
     with conn.cursor() as c:
         return any(col.name == "father_name" for col in conn.introspection.get_table_description(c, StudentResult._meta.db_table))
+
+
+def _has_subject_table():
+    alias = router.db_for_read(StudentSubjectMark) or "default"
+    return StudentSubjectMark._meta.db_table in connections[alias].introspection.table_names()
+
+
+def consistent(marks, subjects):
+    """Subject marks are only trusted if they follow the contract: no duplicates, none above its total, and (when nobody is absent)
+    they add up to the result's marks."""
+    names = [s[0].casefold() for s in subjects]
+    if not subjects or len(set(names)) != len(names):
+        return False
+    if any(t <= 0 or (m is not None and not 0 <= m <= t) for _, m, t in subjects):
+        return False
+    return marks is None or any(m is None for _, m, _ in subjects) or sum(m for _, m, _ in subjects) == marks
 
 
 def find(roll, class_level, year, board):
@@ -39,7 +56,11 @@ def find(roll, class_level, year, board):
     r = qs.first()
     if not r:
         return None
-    return Record(r.id, r.name or "", (r.father_name or "") if has_father else None, r.marks, r.board, r.group)
+    subjects = None
+    if _has_subject_table():
+        rows = [(s.subject, s.marks, s.marks_total) for s in StudentSubjectMark.objects.filter(result_id=r.id).order_by("id")]
+        subjects = rows if consistent(r.marks, rows) else None
+    return Record(r.id, r.name or "", (r.father_name or "") if has_father else None, r.marks, r.board, r.group, subjects)
 
 
 def _norm(s):

@@ -77,6 +77,14 @@ if len(CHANCE_THRESHOLDS) != 3 or not 0 < CHANCE_THRESHOLDS[2] < CHANCE_THRESHOL
 CHANCE_MIN_TRAIN_FORECASTS = int(os.environ.get("CHANCE_MIN_TRAIN_FORECASTS", "30"))  # past forecasts needed to train
 CHANCE_MIN_HOLDOUT_PROGRAMS = int(os.environ.get("CHANCE_MIN_HOLDOUT_PROGRAMS", "10"))  # programs needed to test on the latest year
 CHANCE_MAX_ECE = float(os.environ.get("CHANCE_MAX_ECE", "0.10"))  # a fit that is less reliable than this is not served
+# Recommendation score (D4.2) = chance weight x chance + interest weight x interest fit. They must add up to 1; the expert panel can
+# change them here (see `manage.py recommend_sensitivity` for what a change does to the rankings).
+RECOMMEND_WEIGHT_CHANCE = float(os.environ.get("RECOMMEND_WEIGHT_CHANCE", "0.6"))
+RECOMMEND_WEIGHT_FIT = float(os.environ.get("RECOMMEND_WEIGHT_FIT", "0.4"))
+if not (0 <= RECOMMEND_WEIGHT_CHANCE <= 1 and 0 <= RECOMMEND_WEIGHT_FIT <= 1) or abs(RECOMMEND_WEIGHT_CHANCE + RECOMMEND_WEIGHT_FIT - 1) > 1e-9:
+    raise RuntimeError("RECOMMEND_WEIGHT_CHANCE and RECOMMEND_WEIGHT_FIT must each be between 0 and 1 and add up to 1 "
+                       f"(they add up to {RECOMMEND_WEIGHT_CHANCE + RECOMMEND_WEIGHT_FIT:g}).")
+READINESS_CACHE_SECONDS = 0 if TESTING else 30  # how long /config may reuse the readiness result
 CHANCE_SIGMA_FLOOR = float(os.environ.get("CHANCE_SIGMA_FLOOR", "1.0"))  # merit points; stops over-confidence on small samples
 CHANCE_MAX_STALE_YEARS = int(os.environ.get("CHANCE_MAX_STALE_YEARS", "2"))  # no chance if a program's newest merit is older
 TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
