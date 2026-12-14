@@ -1,0 +1,33 @@
+# Production-shaped stack: Django (gunicorn) + PostgreSQL. TLS and the reverse proxy come in D8.2; until then
+# terminate HTTPS in front of this (Nginx, Render, Railway) and set BEHIND_PROXY=1.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      retries: 10
+  web:
+    build: .
+    env_file: .env
+    environment:
+      DB_ENGINE: postgres
+      DB_HOST: db
+      PRIVATE_STORAGE_ROOT: /app/private_storage
+    volumes: [cards:/app/private_storage]  # encrypted result cards; back up together with the encryption key
+    depends_on:
+      db: {condition: service_healthy}
+    ports: ["8000:8000"]
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 3 --access-logfile -"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8000/healthz').status==200 else 1)"]
+      interval: 15s
+      retries: 5
+volumes:
+  pgdata:
+  cards:

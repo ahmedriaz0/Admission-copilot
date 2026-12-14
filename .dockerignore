@@ -1,0 +1,8 @@
+.venv
+.git
+__pycache__
+db.sqlite3
+.env
+HANDOFF.md
+staticfiles
+private_storage

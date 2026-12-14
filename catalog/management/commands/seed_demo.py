@@ -4,7 +4,8 @@ Real data comes from D3.1. On SQLite this also creates a stand-in for the parser
 """
 from datetime import date
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
 from catalog.models import Merit, Program, University
@@ -49,6 +50,8 @@ GAZETTE = [
 
 class Command(BaseCommand):
     def handle(self, *args, **opts):
+        if not settings.DEMO_MODE:
+            raise CommandError("seed_demo only runs with DEMO_MODE=1; it writes placeholder data.")
         unis = []
         for name, city, sector, hostel, url in UNIS:
             u, _ = University.objects.update_or_create(name=name, defaults=dict(

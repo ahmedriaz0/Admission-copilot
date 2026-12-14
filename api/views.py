@@ -1,7 +1,7 @@
 """REST endpoints following api/openapi.yaml. Plain Django views to stay light; DRF can wrap them later.
 
-shortcut: NADRA is a mock (api/identity.py) with three demo identities, and in demo mode other people can self-declare an unverified identity; OTP is shown in the response when DEBUG (no SMS gateway);
-the chatbot and the guardian OTP are not built; approved applications are not submitted anywhere (PU adapter is D6.2).
+Identity (api/identity.py) and SMS (api/sms.py) are adapters. Without DEMO_MODE and real credentials they return 503 (E4)
+instead of faking success. Not built yet: the chatbot and submission to the university (PU adapter, D6.2).
 """
 import json
 import random
@@ -13,7 +13,7 @@ from functools import wraps
 from django.conf import settings
 from django.core import signing
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import DatabaseError, connection, transaction
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -571,7 +571,9 @@ def approve_application(request, pk):
     a.save()
     AuditTrail.objects.create(actor=request.user_obj, action="application.approved", object_type="application", object_id=str(a.pk),
                               metadata={"program": a.program.name, "university": a.program.university.name})
-    return 202, _app_json(a, note="Demo mode: approval is recorded, but nothing is sent to the university (PU adapter not built).")
+    return 202, _app_json(a, note="Your approval is recorded. Submission to the university is not enabled yet, so nothing has been sent.")
+
+
 
 
 @endpoint("POST")
@@ -616,3 +618,18 @@ def report(request):
 def delete_account(request):
     request.user_obj.delete()
     return HttpResponse(status=204)
+
+
+@endpoint("GET", auth=False)
+def config(request):
+    return {"demo": settings.DEMO_MODE}
+
+
+@endpoint("GET", auth=False)
+def healthz(request):
+    try:
+        with connection.cursor() as c:
+            c.execute("select 1")
+    except DatabaseError:
+        raise ApiError(503, "unhealthy", "Database unavailable.")
+    return {"status": "ok"}

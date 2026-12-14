@@ -7,7 +7,7 @@ from openapi_spec_validator import validate
 
 SPEC = yaml.safe_load((Path(__file__).parent / "openapi.yaml").read_text(encoding="utf-8"))
 OPS = [(m.upper(), p, o) for p, item in SPEC["paths"].items() for m, o in item.items()]
-PUBLIC = {"recordConsent", "verifyCnic", "verifyOtp", "resendOtp"}
+PUBLIC = {"getConfig", "recordConsent", "verifyCnic", "verifyOtp", "resendOtp"}
 
 
 def check(schema, example, where):

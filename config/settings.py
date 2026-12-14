@@ -1,24 +1,91 @@
-"""Admission Copilot settings. Secrets come from the environment, never the repo."""
+"""Admission Copilot settings. Secrets and switches come from the environment, never the repo.
+
+Production is the default: DJANGO_DEBUG=0 and DEMO_MODE=0. Local development sets DJANGO_DEBUG=1 (which turns DEMO_MODE
+on) to get the simulated identity service, console SMS and on-screen OTP. See .env.example.
+"""
 import base64
 import os
+import re
+import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+TESTING = "test" in sys.argv
 
-# Dev-only fallbacks so tests/migrations run out of the box; production must set both.
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key")
-DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
-SHOW_DEV_OTP = os.environ.get("SHOW_DEV_OTP", "1" if DEBUG else "0") == "1"  # stands in for an SMS gateway
-ALLOW_UNVERIFIED_IDENTITY = os.environ.get("ALLOW_UNVERIFIED_IDENTITY", "1" if DEBUG else "0") == "1"  # demo only: lets non-demo CNICs self-declare
-LOCKOUT_ENABLED = os.environ.get("LOCKOUT_ENABLED", "0" if DEBUG else "1") == "1"  # E1: 3 failed CNIC tries, then 30 minutes
-ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+
+def _load_dotenv(path):
+    """KEY=VALUE lines from .env; real environment variables win. Skipped under tests so they stay self-contained."""
+    if TESTING or not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip()
+        if value and value[0] in "\"'" and value.count(value[0]) >= 2:
+            value = value[1:value.index(value[0], 1)]
+        else:
+            value = re.split(r"\s+#", value)[0].strip()
+        os.environ.setdefault(key.strip(), value)
+
+
+_load_dotenv(BASE_DIR / ".env")
+
+
+def env_bool(name, default):
+    return os.environ.get(name, "1" if default else "0").lower() in ("1", "true", "yes")
+
+
+DEBUG = env_bool("DJANGO_DEBUG", False)
+# DEMO_MODE switches on simulations. It must be off in production.
+DEMO_MODE = env_bool("DEMO_MODE", DEBUG)
+if DEMO_MODE and not DEBUG and not TESTING:
+    raise RuntimeError("DEMO_MODE must not be enabled when DJANGO_DEBUG=0")
+
+SHOW_DEV_OTP = env_bool("SHOW_DEV_OTP", DEMO_MODE)  # returns the OTP in the API response; demo only
+ALLOW_UNVERIFIED_IDENTITY = env_bool("ALLOW_UNVERIFIED_IDENTITY", DEMO_MODE)  # lets unknown CNICs self-declare; demo only
+LOCKOUT_ENABLED = env_bool("LOCKOUT_ENABLED", not DEMO_MODE)  # E1: 3 failed CNIC tries, then 30 minutes
+IDENTITY_BACKEND = os.environ.get("IDENTITY_BACKEND", "mock" if DEMO_MODE else "none")  # mock | none (real NADRA client TBD)
+SMS_BACKEND = os.environ.get("SMS_BACKEND", "console" if DEMO_MODE else "none")  # console | twilio | none
+
+# Guards: simulated services can never be switched on in production.
+if not DEMO_MODE and not TESTING and (IDENTITY_BACKEND == "mock" or SMS_BACKEND == "console"):
+    raise RuntimeError("IDENTITY_BACKEND=mock and SMS_BACKEND=console are demo-only; they fake success.")
+# Identity for the pilot: NADRA (IDENTITY_BACKEND=nadra, once a client exists), self-declared (IDENTITY_BACKEND=none plus
+# ALLOW_UNVERIFIED_IDENTITY=1), or both (NADRA first, self-declared when NADRA does not know the CNIC). With neither, signup returns 503.
+
+TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
+TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
+TWILIO_FROM = os.environ.get("TWILIO_FROM", "")  # a Twilio number or messaging service sender id
+
+_insecure_ok = DEBUG or TESTING
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or ("dev-only-insecure-key" if _insecure_ok else None)
+if not SECRET_KEY:
+    raise RuntimeError("Set DJANGO_SECRET_KEY")
 
 # 32 random bytes, base64. Used for AES-256-GCM field encryption and HMAC lookup hashes.
-FIELD_ENCRYPTION_KEY = base64.b64decode(
-    os.environ.get("FIELD_ENCRYPTION_KEY", base64.b64encode(b"\x00" * 32).decode())
-)
-if not DEBUG and FIELD_ENCRYPTION_KEY == b"\x00" * 32:
-    raise RuntimeError("Set FIELD_ENCRYPTION_KEY in production")
+# Losing this key makes every stored CNIC/phone unreadable; back it up outside the database.
+_key = os.environ.get("FIELD_ENCRYPTION_KEY") or (base64.b64encode(b"\x00" * 32).decode() if _insecure_ok else None)
+if not _key:
+    raise RuntimeError("Set FIELD_ENCRYPTION_KEY (base64 of 32 random bytes)")
+FIELD_ENCRYPTION_KEY = base64.b64decode(_key)
+if len(FIELD_ENCRYPTION_KEY) != 32:
+    raise RuntimeError("FIELD_ENCRYPTION_KEY must decode to exactly 32 bytes")
+
+ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h]
+CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if o]
+
+BEHIND_PROXY = env_bool("BEHIND_PROXY", False)  # a reverse proxy we control terminates TLS and sets X-Forwarded-*
+
+if not DEBUG:
+    SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", not TESTING)
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    if BEHIND_PROXY:  # TLS terminated by Nginx / a platform router
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -36,6 +103,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -63,21 +131,28 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# SQLite by default so migrations are checkable without a server.
-# DB_ENGINE=postgres uses the same models against PostgreSQL (the target).
-if os.environ.get("DB_ENGINE") == "postgres":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.environ["DB_NAME"],
-            "USER": os.environ["DB_USER"],
-            "PASSWORD": os.environ["DB_PASSWORD"],
-            "HOST": os.environ.get("DB_HOST", "localhost"),
-            "PORT": os.environ.get("DB_PORT", "5432"),
-        }
+
+def _pg(prefix):
+    return {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ[prefix + "NAME"], "USER": os.environ[prefix + "USER"], "PASSWORD": os.environ[prefix + "PASSWORD"],
+        "HOST": os.environ.get(prefix + "HOST", "localhost"), "PORT": os.environ.get(prefix + "PORT", "5432"),
+        "CONN_MAX_AGE": 60,
+        "OPTIONS": {"sslmode": os.environ.get(prefix + "SSLMODE", "prefer")},
     }
+
+
+# PostgreSQL is the target. SQLite is only a convenience for quick local runs.
+if os.environ.get("DB_ENGINE") == "postgres":
+    DATABASES = {"default": _pg("DB_")}
 else:
-    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
+    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": os.environ.get("SQLITE_PATH", BASE_DIR / "db.sqlite3")}}
+
+# The gazette parser's Supabase Postgres (student_results). Read-only; Django never migrates it.
+# Supabase needs GAZETTE_DB_SSLMODE=require; use a database role that can only SELECT on student_results.
+if os.environ.get("GAZETTE_DB_HOST"):
+    DATABASES["gazette"] = _pg("GAZETTE_DB_")
+DATABASE_ROUTERS = ["results.routers.GazetteRouter"]
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -92,4 +167,13 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"redacted": {"()": "config.logging_redact.RedactingFormatter", "format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "redacted"}},
+    "root": {"handlers": ["console"], "level": os.environ.get("LOG_LEVEL", "INFO")},
+}

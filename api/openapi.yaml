@@ -11,6 +11,21 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /config:
+    get:
+      tags: [auth]
+      operationId: getConfig
+      summary: Public client configuration (demo mode and the Safe/Likely/Reach lower bounds in percent)
+      x-flow-step: 1
+      security: []
+      responses:
+        '200':
+          description: Config.
+          content:
+            application/json:
+              schema: {type: object, properties: {demo: {type: boolean}, chance_thresholds: {type: object, properties: {safe: {type: number}, likely: {type: number}, reach: {type: number}}}, not_ready: {type: array, items: {type: string, enum: [identity, sms, catalog, gazette, chance_model]}, description: "Parts a student would run into that are not set up yet. Empty when everything is ready. The UI shows a plain message for each."}}}
+              example: {demo: false, chance_thresholds: {safe: 75, likely: 50, reach: 25}, not_ready: [chance_model]}
+        '500': {$ref: '#/components/responses/ServerError'}
   /consent:
     post:
       tags: [auth]

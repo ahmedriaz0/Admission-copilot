@@ -3,6 +3,7 @@ from django.urls import path
 from . import views as v
 
 urlpatterns = [
+    path("config", v.config),
     path("consent", v.consent),
     path("auth/verify-cnic", v.verify_cnic),
     path("auth/verify-otp", v.verify_otp),

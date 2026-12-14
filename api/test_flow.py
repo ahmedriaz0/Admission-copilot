@@ -8,7 +8,7 @@ from accounts.models import User
 H = "localhost"
 
 
-@override_settings(SHOW_DEV_OTP=True)
+@override_settings(DEMO_MODE=True, SHOW_DEV_OTP=True, IDENTITY_BACKEND="mock", SMS_BACKEND="console")
 class FlowTests(TestCase):
     @classmethod
     def setUpTestData(cls):

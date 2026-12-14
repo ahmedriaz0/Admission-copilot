@@ -119,7 +119,7 @@ const steps = {
 <div><label>Roll number</label><input type="number" class="roll" inputmode="numeric"></div>
 <div><label>Year</label><input type="number" class="year" value="${[2024,2025,2026][i]}"></div></div>
 ${lv === "inter_2" ? `<label class="check"><input type="checkbox" id="await"> <span>My Part-II result has not been announced yet. We will use Part-I and label chances "provisional".</span></label>` : ""}`).join("")}
-<p class="hint">Demo: fill with <button class="link" data-act="fillrolls">my demo roll numbers</button> or <button class="link" data-act="fillwrong">another student's roll (to see a name mismatch)</button>.</p>
+${CFG.demo ? `<p class="hint">Demo: fill with <button class="link" data-act="fillrolls">my demo roll numbers</button> or <button class="link" data-act="fillwrong">another student's roll (to see a name mismatch)</button>.</p>` : ""}
 <p class="hint">Not in the gazette data, or another board? <button class="link" data-act="manual">Enter my marks manually</button> (labelled unverified).</p>
 <div id="msg"></div></div>
 <div class="card" id="manualcard" hidden><h2 style="margin-top:0">Enter your marks yourself</h2><p class="hint">For results we can't find (or other boards). These are labelled <b>self-reported, pending verification</b>. The result-card upload is not built yet.</p>
@@ -134,7 +134,7 @@ ${lv !== "matric_10" ? `<div><label>Group</label><select class="mgroup"><option>
   const r = Object.fromEntries(me.results.map(x => [x.level, x]));
   const row = (t, x) => `<tr><td>${t}</td><td>${x ? esc(x.board) + " · roll " + x.roll_number + " · " + x.year : "–"}</td><td>${x ? x.marks_obtained + " / " + x.marks_total : "Awaited"}</td><td>${x ? pct(x.percentage) : ""}</td><td>${x ? (x.status === "verified" ? `<span class="pill safe">Gazette verified</span>` : `<span class="pill reach">Self-reported, pending verification</span>`) : ""}</td></tr>`;
   return `<h1>Is this you?</h1><p class="lead">${me.results.some(x => x.status !== "verified") ? "Some marks are self-reported and not yet verified against the gazette, so chances and applications using them are marked unverified. Gazette-matched marks can't be edited." : "Marks come straight from the gazette. You can't edit them, which keeps every application honest."}</p>
-<div class="card"><dl class="kv"><dt>Name</dt><dd>${esc(me.profile.full_name)} ${me.profile.identity_verified ? `<span class="pill safe">Identity verified (simulated NADRA)</span>` : `<span class="pill reach">Identity unverified</span>`}</dd><dt>Father's name</dt><dd>${esc(me.profile.father_name)}</dd><dt>Intermediate group</dt><dd>${esc(me.percentages.group)}</dd></dl>
+<div class="card"><dl class="kv"><dt>Name</dt><dd>${esc(me.profile.full_name)} ${me.profile.identity_verified ? `<span class="pill safe">Identity verified${CFG.demo ? " (simulated)" : ""}</span>` : `<span class="pill reach">Identity unverified</span>`}</dd><dt>Father's name</dt><dd>${esc(me.profile.father_name)}</dd><dt>Intermediate group</dt><dd>${esc(me.percentages.group)}</dd></dl>
 <div class="tablewrap"><table><thead><tr><th>Exam</th><th>Record</th><th>Marks</th><th>%</th><th>Status</th></tr></thead><tbody>${row("Matric", r.matric_10)}${row("Part-I", r.inter_1)}${row("Part-II", r.inter_2)}</tbody></table></div>
 ${me.percentages.provisional ? `<div class="note"><b>Provisional.</b> Part-II is awaited, so chances use Part-I and will be labelled provisional.</div>` : ""}
 <div id="flag" hidden><label for="flagnote">What looks wrong?</label><textarea id="flagnote" rows="2"></textarea><div class="actions"><button class="primary" data-act="sendflag">Send for review</button></div></div><div id="msg"></div></div>
@@ -213,25 +213,26 @@ ${nav(9, "Save shortlist and finish", "finish")}`;
   return `<h1>Your guidance report</h1><p class="lead">Save this as a PDF from the print dialog.</p>
 <div class="card"><h2 style="margin-top:0">${esc(p.full_name)}</h2><dl class="kv"><dt>Father's name</dt><dd>${esc(p.father_name)}</dd><dt>Group</dt><dd>${esc(p.group)}</dd><dt>Matric</dt><dd>${pct(p.matric)}</dd><dt>Intermediate</dt><dd>${pct(p.inter)} ${p.provisional ? "(provisional)" : ""}</dd></dl></div>
 <div class="card tablewrap"><h2 style="margin-top:0">Shortlisted programs</h2><table><thead><tr><th>Program</th><th>Aggregate</th><th>Chance</th><th>Deadline</th></tr></thead><tbody>${r.programs.map(x => `<tr><td><b>${esc(x.program)}</b><br><span class="hint">${esc(x.university)}</span></td><td>${pct(x.aggregate)}</td><td>${catPill(x.category)} ${x.chance_low}–${x.chance_high}%</td><td>${esc(x.deadline || "–")}</td></tr>`).join("") || `<tr><td colspan="4">Nothing shortlisted.</td></tr>`}</tbody></table></div>
-<p class="hint">${esc(r.disclaimer)} Demo data: merits and fees are placeholders.</p>
-<div class="card noprint"><b>Questions?</b> The source-cited chatbot is not built yet (deliverable D5).</div>
+<p class="hint">${esc(r.disclaimer)}${CFG.demo ? " Demo data: merits and fees are placeholders." : ""}</p>
 <div class="actions"><button class="ghost" data-act="go" data-n="10">Back</button><button class="primary" data-act="print">Print / save as PDF</button><button class="ghost" data-act="del">Delete my data</button></div>`;
 },
 };
 
 const idForm = () => `<label for="cnic">CNIC or B-Form number</label><input type="text" id="cnic" inputmode="numeric" placeholder="35202-1234567-1" autocomplete="off">
 <label for="mobile">Mobile number</label><input type="tel" id="mobile" placeholder="0300 1234567 or +92 300 1234567">
-<div id="selfid" hidden><div class="note"><b>NADRA is simulated</b> and only knows the demo students. To try the app as yourself, enter your details below. Your profile will be labelled <b>identity unverified</b>.</div>
+<div id="selfid" hidden><div class="note">${CFG.demo ? "<b>NADRA is simulated</b> and only knows the demo students. " : "We could not confirm your identity automatically. "}Enter your details below. Your profile will be labelled <b>identity unverified</b>.</div>
 <div class="row"><div><label for="sname">Full name</label><input type="text" id="sname" autocomplete="name"></div><div><label for="sfather">Father's name</label><input type="text" id="sfather"></div><div><label for="sdob">Date of birth</label><input type="date" id="sdob"></div></div></div>
-<p class="hint">Demo students: ${Object.entries(DEMO).map(([k, d]) => `<button class="link" data-act="demo" data-k="${k}">${d.label}</button>`).join(" · ")}</p>
+${CFG.demo ? `<p class="hint">Demo students: ${Object.entries(DEMO).map(([k, d]) => `<button class="link" data-act="demo" data-k="${k}">${d.label}</button>`).join(" · ")}</p>` : ""}
 <div class="actions"><button class="primary" data-act="verifycnic" id="next">Send code</button></div>`;
-const otpForm = () => `<div class="note">Code sent to your mobile. <b>Demo:</b> no SMS is connected, so your code is <b>${esc(S.challenge.dev_otp)}</b>.</div>
+const otpForm = () => `<div class="note">We sent a code to your mobile.${S.challenge.dev_otp ? ` <b>Demo:</b> no SMS is connected, so your code is <b>${esc(S.challenge.dev_otp)}</b>.` : ""}</div>
 <label for="otp">6-digit code</label><input type="text" id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
 <div class="actions"><button class="primary" data-act="verifyotp" id="next">Verify</button><button class="ghost" data-act="resend">Resend code</button><button class="ghost" data-act="restart">Use another CNIC</button></div>`;
 
 /* ---------- render ---------- */
+let CFG = {demo: false};
 async function render() {
   const n = S.step;
+  if (!render.booted) { CFG = (await api("GET", "config")).data || CFG; $("#demobar").hidden = !CFG.demo; render.booted = true; }
   $("#app").innerHTML = `<div class="progress" aria-hidden="true">${STEPS.map((_, i) => `<i class="${i + 1 < n ? "done" : i + 1 === n ? "now" : ""}"></i>`).join("")}</div><div class="stepline">Step ${n} of ${STEPS.length} · ${STEPS[n - 1]}</div><div id="page"><div class="spin">Loading…</div></div>`;
   $("#page").innerHTML = await steps[n]();
   if (n === 5) syncChips();
