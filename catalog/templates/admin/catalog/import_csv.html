@@ -1,0 +1,18 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Import in this order: universities, programs, merits. Every row needs an official <b>source_url</b> and a
+<b>last_verified_date</b>. Templates:
+{% for kind in columns %}<a href="{% url 'admin:catalog_csv_template' kind %}">{{ kind }}.csv</a>{% if not forloop.last %}, {% endif %}{% endfor %}.
+The column guide is in <code>catalog/csv_templates/GUIDE.md</code>.</p>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+  {{ form.as_p }}
+  <input type="submit" value="Run">
+</form>
+{% if reports %}
+  <h2>Result</h2>
+  {% for r in reports %}
+    <pre style="white-space:pre-wrap">{{ r.text }}</pre>
+    {% if r.imported %}<p><b>Imported.</b></p>{% else %}<p><b>Nothing was written.</b></p>{% endif %}
+  {% endfor %}
+{% endif %}
+{% endblock %}

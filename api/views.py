@@ -301,7 +301,7 @@ def me(request):
 # ---- steps 5-7: interests, universities, tests --------------------------------------------
 
 def _eligible_programs(prof, fields=None):
-    qs = Program.objects.select_related("university").prefetch_related("merits")
+    qs = Program.visible.select_related("university").prefetch_related("merits")
     if fields:
         qs = qs.filter(field__in=fields)
     return [p for p in qs if not engine.eligibility(prof, p)]
@@ -372,7 +372,8 @@ def _program_json(p, ev):
             "fees": {"admission": p.fee_admission, "per_semester": p.fee_per_semester, "hostel": p.fee_hostel},
             "seats": p.seats, "deadline": str(p.deadline) if p.deadline else None,
             "source_url": p.source_url, "last_verified_date": str(p.last_verified_date),
-            "warning": "Not accredited by " + p.accreditation_body + ". Never recommended." if p.accreditation_status == "not_accredited" else None}
+            "warning": "Not accredited by " + p.accreditation_body + ". Never recommended." if p.accreditation_status == "not_accredited"
+            else "This university is not HEC-recognised. Never recommended." if not p.university.hec_recognised else None}
 
 
 @endpoint("GET")
@@ -393,7 +394,7 @@ def chances(request):
     pids = ids(request, "program_ids")
     if not pids:
         raise ApiError(400, "bad_request", "program_ids is required.")
-    progs = list(Program.objects.filter(pk__in=pids).select_related("university"))
+    progs = list(Program.visible.filter(pk__in=pids).select_related("university"))
     if not progs:
         raise ApiError(404, "not_found", "No such programs.")
     out = []
@@ -413,7 +414,7 @@ def chances(request):
 @endpoint("GET")
 def recommendations(request):
     prof = request.profile
-    recs = engine.recommend(prof, Program.objects.select_related("university").prefetch_related("merits"))
+    recs = engine.recommend(prof, Program.visible.select_related("university").prefetch_related("merits"))
     if not recs:
         raise ApiError(404, "not_found", "No eligible programs yet.")
     caps, balanced = {"reach": 2, "likely": 3, "safe": 2}, {"reach": [], "likely": [], "safe": []}
@@ -430,11 +431,11 @@ def alternates(request):
     pid = ids(request, "program_id")
     if not pid:
         raise ApiError(400, "bad_request", "program_id is required.")
-    base = Program.objects.filter(pk=pid[0]).select_related("university").first()
+    base = Program.visible.filter(pk=pid[0]).select_related("university").first()
     if not base:
         raise ApiError(404, "not_found", "No such program.")
     prof, alts = request.profile, []
-    for p in Program.objects.select_related("university").prefetch_related("merits").exclude(pk=base.pk):
+    for p in Program.visible.select_related("university").prefetch_related("merits").exclude(pk=base.pk):
         ev = engine.evaluate(prof, p)
         c = ev.get("chance")
         if not c or p.accreditation_status == "not_accredited" or c["chance_mid"] < 50:
@@ -460,7 +461,7 @@ def set_shortlist(request):
     if not isinstance(pids, list):
         raise ApiError(400, "bad_request", "program_ids is required.")
     chans = [c for c in request.json.get("reminder_channels", []) if c in ("email", "sms")]
-    progs = list(Program.objects.filter(pk__in=pids))
+    progs = list(Program.visible.filter(pk__in=pids))
     if len(progs) != len(set(pids)):
         raise ApiError(404, "not_found", "Unknown program.")
     prof, made = request.profile, 0
@@ -529,13 +530,13 @@ def _own_app(request, pk):
 @endpoint("POST")
 def create_application(request):
     need(request.json, "program_id")
-    prog = Program.objects.filter(pk=request.json["program_id"]).select_related("university").first()
+    prog = Program.visible.filter(pk=request.json["program_id"]).select_related("university").first()
     if not prog:
         raise ApiError(404, "not_found", "No such program.")
     prof = request.profile
     ev = engine.evaluate(prof, prog)
-    if "ineligible" in ev or prog.accreditation_status == "not_accredited":
-        raise ApiError(422, "not_eligible", ev.get("ineligible", "This program is not accredited."))
+    if "ineligible" in ev or prog.accreditation_status == "not_accredited" or not prog.university.hec_recognised:
+        raise ApiError(422, "not_eligible", ev.get("ineligible", "This program is not accredited or its university is not HEC-recognised."))
     if prof.board_results.filter(level__in=["matric_10", "inter_1"]).count() < 2:
         raise ApiError(422, "no_results", "Fetch your results first.")
     if prof.applications.filter(program=prog, status__in=["approved", "submitted"]).exists():

@@ -1,0 +1,2 @@
+university,name,field,accreditation_status,accreditation_body,required_groups,min_percentage,weight_matric,weight_inter,weight_test,required_test,seats,fee_admission,fee_per_semester,fee_hostel,deadline,source_url,last_verified_date
+EXAMPLE University,BS EXAMPLE Computing,computing_it,accredited,NCEAC,ICS;Pre-Engineering,60,0.10,0.50,0.40,NAT,100,20000,45000,8000,2027-01-31,https://example.com/replace-with-official-page,2026-01-01

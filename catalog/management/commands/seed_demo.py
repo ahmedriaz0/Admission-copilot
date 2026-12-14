@@ -54,7 +54,7 @@ class Command(BaseCommand):
             raise CommandError("seed_demo only runs with DEMO_MODE=1; it writes placeholder data.")
         unis = []
         for name, city, sector, hostel, url in UNIS:
-            u, _ = University.objects.update_or_create(name=name, defaults=dict(
+            u, _ = University.objects.update_or_create(name=name, is_demo=True, defaults=dict(
                 city=city, sector=sector, hostel_available=hostel, hec_recognised=True, source_url=url, last_verified_date=VERIFIED))
             unis.append(u)
         for ui, name, field, body, status, groups, w, test, seats, fees, deadline, merits in PROGRAMS:

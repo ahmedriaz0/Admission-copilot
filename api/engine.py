@@ -101,7 +101,7 @@ def recommend(profile, programs):
     out = []
     for p in programs:
         ev = evaluate(profile, p)
-        if "ineligible" in ev or not ev["chance"] or p.accreditation_status == "not_accredited":
+        if "ineligible" in ev or not ev["chance"] or p.accreditation_status == "not_accredited" or not p.university.hec_recognised:
             continue
         fit = 1.0 if p.field in interests else 0.3
         score = round(0.6 * ev["chance"]["chance_mid"] / 100 + 0.4 * fit, 3)
