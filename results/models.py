@@ -1,16 +1,20 @@
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 
 class StudentResult(models.Model):
     """Read-only view of the gazette parser's Supabase table. The parser owns it; Django never migrates or writes it.
 
-    shortcut: father_name and per-subject marks are not extracted by the parser yet; add them here once D2.1 does.
+    father_name is declared here but the parser's table may not have the column yet; results/gazette.py checks before reading it.
+    Per-subject marks: see docs/gazette_parser_contract.md.
     """
 
     roll_number = models.BigIntegerField()
     name = models.TextField(null=True)
     marks = models.IntegerField(null=True)
+    father_name = models.TextField(null=True)  # column exists only once the parser ships it; see results/gazette.py
     board = models.TextField()
     group = models.TextField(null=True)
     class_level = models.IntegerField(db_column="class")  # 9, 10, 11 or 12
@@ -39,6 +43,7 @@ class BoardResult(models.Model):
         VERIFIED = "verified"
         PROVISIONAL = "provisional"  # A2: Part-II awaited, estimates only
         PENDING_VERIFICATION = "pending_verification"
+        REJECTED = "rejected"  # a reviewer found the entry did not match its evidence; ignored in every calculation
 
     profile = models.ForeignKey("accounts.Profile", on_delete=models.CASCADE, related_name="board_results")
     level = models.CharField(max_length=10, choices=Level)
@@ -74,11 +79,14 @@ class ReviewItem(models.Model):
     class Reason(models.TextChoices):
         NAME_MISMATCH = "name_mismatch"
         NOT_FOUND = "not_found"
+        CARD_UPLOADED = "card_uploaded"  # a student uploaded a result card for a self-reported result
 
     profile = models.ForeignKey("accounts.Profile", on_delete=models.CASCADE, related_name="review_items")
     board_result = models.ForeignKey(BoardResult, on_delete=models.SET_NULL, null=True, blank=True)
     reason = models.CharField(max_length=20, choices=Reason)
     detail = models.TextField(blank=True)
+    decision = models.CharField(max_length=10, blank=True)  # verified | rejected | dismissed
+    note = models.TextField(blank=True)  # reviewer's reason; deleted with the student
     resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -95,3 +103,22 @@ class EntryTestScore(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["profile", "test_name", "year"], name="one_score_per_test")]
+
+
+class ResultCard(models.Model):
+    """An uploaded result card (PDF/JPG/PNG) backing a self-reported result. The file lives encrypted in private storage."""
+
+    board_result = models.OneToOneField(BoardResult, on_delete=models.CASCADE, related_name="card")
+    profile = models.ForeignKey("accounts.Profile", on_delete=models.CASCADE, related_name="result_cards")
+    storage_name = models.CharField(max_length=32, unique=True)  # random hex; the file name on disk
+    content_type = models.CharField(max_length=30)
+    size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)  # of the original file, to spot a swapped file later
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+@receiver(post_delete, sender=ResultCard)
+def _remove_card_file(sender, instance, **kwargs):
+    """Covers every way a card row can go: re-upload, deleting the result, deleting the account."""
+    from . import storage
+    transaction.on_commit(lambda: storage.remove(instance.storage_name))

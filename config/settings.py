@@ -55,6 +55,21 @@ if not DEMO_MODE and not TESTING and (IDENTITY_BACKEND == "mock" or SMS_BACKEND 
 # Identity for the pilot: NADRA (IDENTITY_BACKEND=nadra, once a client exists), self-declared (IDENTITY_BACKEND=none plus
 # ALLOW_UNVERIFIED_IDENTITY=1), or both (NADRA first, self-declared when NADRA does not know the CNIC). With neither, signup returns 503.
 
+# Rate limits: (max requests, window in seconds). Counted in the database so they hold across gunicorn workers.
+RATE_LIMIT_ENABLED = env_bool("RATE_LIMIT_ENABLED", not TESTING)
+RATE_LIMITS = {
+    "consent_ip": (20, 600),     # consent and guardian-OTP requests per client address
+    "cnic_ip": (15, 600),        # CNIC checks per client address
+    "cnic_target": (6, 3600),    # CNIC checks per CNIC, whoever asks
+    "otp_ip": (30, 600),         # code entries per client address
+    "resend_ip": (10, 600),      # resend requests per client address
+    "sms_mobile": (5, 3600),     # SMS codes sent to one mobile number (student or guardian)
+}
+
+# Uploaded result cards: private folder (never under static/media), encrypted, size-limited.
+PRIVATE_STORAGE_ROOT = Path(os.environ.get("PRIVATE_STORAGE_ROOT", BASE_DIR / "private_storage"))
+RESULT_CARD_MAX_BYTES = int(os.environ.get("RESULT_CARD_MAX_BYTES", 5 * 1024 * 1024))
+
 # Chance model (D4.1). Thresholds are lower bounds in percent for Safe, Likely, Reach; below the last is Unlikely.
 CHANCE_THRESHOLDS = tuple(float(x) for x in os.environ.get("CHANCE_THRESHOLDS", "75,50,25").split(","))
 if len(CHANCE_THRESHOLDS) != 3 or not 0 < CHANCE_THRESHOLDS[2] < CHANCE_THRESHOLDS[1] < CHANCE_THRESHOLDS[0] < 100:

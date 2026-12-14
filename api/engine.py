@@ -25,7 +25,7 @@ def pct(a, b):
 
 def student_percentages(profile):
     """Returns (matric%, inter%, provisional) from the profile's linked gazette results."""
-    rs = {r.level: r for r in profile.board_results.all()}
+    rs = {r.level: r for r in profile.board_results.exclude(status="rejected")}
     matric = rs.get("matric_10")
     i1, i2 = rs.get("inter_1"), rs.get("inter_2")
     if not matric or not i1:
@@ -36,7 +36,7 @@ def student_percentages(profile):
 
 
 def inter_group(profile):
-    r = profile.board_results.filter(level="inter_1").first()
+    r = profile.board_results.filter(level="inter_1").exclude(status="rejected").first()
     return r.exam_group if r else ""
 
 
@@ -111,6 +111,8 @@ def evaluate(profile, program):
     """Everything the UI needs for one program, or an {'ineligible': reason} dict."""
     matric, inter, provisional = student_percentages(profile)
     if matric is None:
+        if profile.board_results.filter(status="rejected").exists():
+            return {"ineligible": "A result you entered was rejected by our review team. Please check it against your result card and enter it again."}
         return {"ineligible": "Matric and Intermediate Part-I results are required."}
     why = eligibility(profile, program)
     if why:

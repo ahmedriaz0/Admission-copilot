@@ -45,10 +45,12 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsentResponse'}
-              example: {consent_id: 11, guardian_otp_required: true}
+              example: {consent_id: 11, guardian_otp_required: true, guardian_challenge_id: 54}
         '400': {$ref: '#/components/responses/BadRequest'}
         '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /auth/verify-cnic:
     post:
       tags: [auth]
@@ -77,7 +79,15 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
               example: {code: verification_failed, message: "Check the number or contact support.", attempts_left: 2}
         '404': {$ref: '#/components/responses/NotFound'}
-        '422': {$ref: '#/components/responses/Unprocessable'}
+        '422':
+          description: >-
+            Validation failed, or identity_details_required (self-declared identity: send name, father_name, date_of_birth),
+            or guardian_required (the identity record says the student is under 18 and no guardian has confirmed by OTP).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: guardian_required, message: "You are under 18. A parent or guardian must confirm by OTP first."}
+        '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/ServerError'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /auth/verify-otp:
@@ -95,10 +105,13 @@ paths:
             example: {challenge_id: 55, code: "123456"}
       responses:
         '200':
-          description: OTP accepted.
+          description: OTP accepted. A student code returns a token; a guardian code returns guardian_confirmed.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/TokenResponse'}
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/TokenResponse'}
+                  - {type: object, required: [guardian_confirmed], properties: {guardian_confirmed: {type: boolean}}}
               example: {access_token: eyJhbGciOi, profile: {full_name: Ali Raza, father_name: Raza Ahmed, date_of_birth: "2007-03-14"}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401':
@@ -110,6 +123,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/ServerError'}
   /auth/resend-otp:
     post:
@@ -143,7 +157,9 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
               example: {code: resend_limit, message: Wait 60 seconds before requesting another code.}
+        '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /results/fetch:
     post:
       tags: [results]
@@ -188,7 +204,7 @@ paths:
     post:
       tags: [results]
       operationId: submitManualResult
-      summary: Self-reported marks for results not found or from unsupported boards (A4, E2); labelled pending verification. Result-card upload is not built yet.
+      summary: Self-reported marks for results not found or from unsupported boards (A4, E2); labelled pending verification. Attach a result card with POST /results/{id}/card.
       x-flow-step: 3
       requestBody:
         required: true
@@ -205,7 +221,75 @@ paths:
               example: {id: 9, level: inter_2, board: Federal Board, roll_number: 55, year: 2026, marks_obtained: 900, marks_total: 1100, percentage: 81.82, status: pending_verification, source: self_reported}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '409':
+          description: A verified result cannot be replaced (code result_locked).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: result_locked, message: "This result has been verified and can no longer be edited."}
         '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /results/{id}/card:
+    post:
+      tags: [results]
+      operationId: uploadResultCard
+      summary: Upload a result card (PDF, JPG or PNG, size-limited) for a self-reported result. Stored encrypted in private storage and queued for review. Replaces any earlier card.
+      x-flow-step: 3
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {type: object, required: [file], properties: {file: {type: string, format: binary}}}
+      responses:
+        '201':
+          description: Stored.
+          content:
+            application/json:
+              schema: {type: object, properties: {result_id: {type: integer}, content_type: {type: string}, size: {type: integer}}}
+              example: {result_id: 9, content_type: application/pdf, size: 183422}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The result is already verified against the gazette, so no card is needed (code not_needed).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: not_needed, message: "This result is already verified against the gazette; no result card is needed."}
+        '413':
+          description: File larger than the limit (RESULT_CARD_MAX_BYTES, 5 MB by default).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: file_too_large, message: "The file is too large. The limit is 5 MB."}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    get:
+      tags: [results]
+      operationId: downloadResultCard
+      summary: Download your own stored result card (attachment, never cached)
+      x-flow-step: 3
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: The original file.
+          content:
+            application/pdf: {schema: {type: string, format: binary}, example: "(file bytes)"}
+            image/jpeg: {schema: {type: string, format: binary}, example: "(file bytes)"}
+            image/png: {schema: {type: string, format: binary}, example: "(file bytes)"}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    delete:
+      tags: [results]
+      operationId: deleteResultCard
+      summary: Delete your stored result card and its file
+      x-flow-step: 3
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '204': {description: Deleted.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
   /results/confirm:
     post:
@@ -642,8 +726,9 @@ components:
   responses:
     BadRequest: {description: "Malformed request.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: bad_request, message: Malformed request.}}}}
     Unauthorized: {description: "Missing or invalid token.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: unauthorized, message: Sign in first.}}}}
-    Forbidden: {description: "Not allowed (wrong owner, no consent, or locked).", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: forbidden, message: Not allowed.}}}}
+    Forbidden: {description: "Not allowed (wrong owner, no consent, locked, or a student under 18 whose guardian has not confirmed by OTP: code guardian_required).", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: forbidden, message: Not allowed.}}}}
     NotFound: {description: "Not found.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: not_found, message: Not found.}}}}
+    RateLimited: {description: "Too many requests from this client or for this CNIC or mobile (rate limit). Retry-After header gives the seconds to wait.", headers: {Retry-After: {schema: {type: integer}}}, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: rate_limited, message: "Too many requests. Try again in 120 seconds.", retry_after: 120}}}}
     Unprocessable: {description: "Well-formed but fails validation or a business rule.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: invalid, message: "Validation failed.", fields: {cnic: ["Must be 13 digits."]}}}}}
     ServerError: {description: "Unexpected error.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: server_error, message: Something went wrong.}}}}
     Unavailable: {description: "Identity service, results database or LLM temporarily unavailable (E4). Progress is saved.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: service_unavailable, message: "Service temporarily unavailable. Resume later."}}}}
@@ -658,6 +743,7 @@ components:
         fields: {type: object, additionalProperties: {type: array, items: {type: string}}}
         attempts_left: {type: integer}
         review_id: {type: integer}
+        retry_after: {type: integer}
     ConsentRequest:
       type: object
       required: [policy_version, granted]
@@ -675,6 +761,8 @@ components:
       properties:
         consent_id: {type: integer}
         guardian_otp_required: {type: boolean}
+        guardian_challenge_id: {type: integer, description: "Present when guardian_otp_required is true. Confirm it with POST /auth/verify-otp."}
+        dev_otp: {type: string, description: "The guardian's code. Only returned in demo mode (SHOW_DEV_OTP), never in production."}
     VerifyCnicRequest:
       type: object
       required: [consent_id, cnic, mobile]
@@ -735,8 +823,9 @@ components:
         marks_obtained: {type: integer, nullable: true}
         marks_total: {type: integer, nullable: true}
         percentage: {type: number, nullable: true}
-        status: {type: string, enum: [verified, provisional, pending_verification]}
+        status: {type: string, enum: [verified, provisional, pending_verification, rejected], description: "verified with source gazette = matched to the gazette; verified with source self_reported = checked against the uploaded card by our review team; rejected = the review team could not confirm it (ignored in all calculations)."}
         source: {type: string, enum: [gazette, self_reported]}
+        card_uploaded: {type: boolean, description: "True when a result card is stored for this self-reported result."}
         subjects:
           type: array
           items:

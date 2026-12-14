@@ -1,0 +1,26 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+{% if error %}<p class="errornote">{{ error }}</p>{% endif %}
+<h2>Student</h2>
+<p>{{ item.profile.full_name }}, son/daughter of {{ item.profile.father_name }}, born {{ item.profile.date_of_birth }}.
+{% if item.profile.identity_verified_at %}Identity verified.{% else %}<b>Identity is self-declared and unverified.</b>{% endif %}</p>
+<h2>Why this is here</h2>
+<p>{{ item.get_reason_display }}{% if item.detail %}: {{ item.detail }}{% endif %}</p>
+{% if result %}
+<h2>Entered result</h2>
+<p>{{ result.level }}: {{ result.marks_obtained }} / {{ result.marks_total }} ({{ result.board }}, roll {{ result.roll_number }}, {{ result.year }}, group {{ result.exam_group|default:"-" }}). Status: {{ result.status }}.</p>
+<h2>Result card</h2>
+<p>{% if card %}<a href="{% url 'admin:results_resultcard_download' card.pk %}">Download the card</a> ({{ card.content_type }}, {{ card.size }} bytes). Open it and check that the name, roll number and marks match the entry above.{% else %}No card uploaded.{% endif %}</p>
+{% endif %}
+<h2>Gazette check</h2>
+<p>{{ comparison }}</p>
+<h2>Your decision</h2>
+<form method="post">{% csrf_token %}
+  <p><label><input type="radio" name="decision" value="verified" {% if not result %}disabled{% endif %}> <b>Verified</b>: the card (or gazette) confirms these marks</label></p>
+  <p><label><input type="radio" name="decision" value="rejected" {% if not result %}disabled{% endif %}> <b>Rejected</b>: the card is missing, unreadable, or differs. The result is ignored until the student re-enters it.</label></p>
+  <p><label><input type="radio" name="decision" value="dismissed"> <b>Dismissed</b>: nothing to change</label></p>
+  <p><label for="note">Reason (required for rejected and dismissed; stays on the item, never in the audit log)</label><br>
+  <textarea id="note" name="note" rows="3" cols="70"></textarea></p>
+  <input type="submit" value="Record decision" class="default">
+</form>
+{% endblock %}

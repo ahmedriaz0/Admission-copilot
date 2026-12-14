@@ -8,7 +8,7 @@
 <style>
 :root{--ink:#16202e;--muted:#5b6678;--line:#dfe3ea;--bg:#f5f6f8;--card:#fff;--brand:#0b6b63;--brand-ink:#fff;--brand-soft:#e3f3f1;
 --safe:#14733a;--safe-bg:#e1f4e8;--likely:#1a56a8;--likely-bg:#e2edfb;--reach:#8a5300;--reach-bg:#fdf0d5;--unlikely:#a32020;--unlikely-bg:#fbe4e4;--radius:12px}
-*{box-sizing:border-box}
+*{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
 header{background:var(--ink);color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 header b{font-size:1.25rem;letter-spacing:.2px}
@@ -91,6 +91,11 @@ async function api(method, path, body, query) {
   if (res.status === 401 && S.token) { S.token = null; S.step = 1; save(); render(); }
   return {ok: res.ok, status: res.status, data};
 }
+async function upload(path, file) {
+  const fd = new FormData(); fd.append("file", file);
+  const res = await fetch("/api/v1/" + path, {method: "POST", headers: S.token ? {Authorization: "Bearer " + S.token} : {}, body: fd});
+  return {ok: res.ok, status: res.status, data: await res.json().catch(() => null)};
+}
 const errBox = r => r.data ? `<div class="err" role="alert"><b>${esc(r.data.message)}</b>${r.data.fields ? "<br>" + Object.values(r.data.fields).flat().map(esc).join("<br>") : ""}</div>` : `<div class="err" role="alert">Something went wrong.</div>`;
 const showErr = html => { $("#msg").innerHTML = html; };
 const go = n => { S.step = n; save(); render(); window.scrollTo(0, 0); };
@@ -107,7 +112,10 @@ const steps = {
 <label class="check"><input type="checkbox" id="consent"> <span>I agree that Admission Copilot may fetch my identity and board result data for this purpose.</span></label>
 <label class="check"><input type="checkbox" id="minor"> <span>I am under 18 (a parent or guardian must also consent).</span></label>
 <div id="guardian" hidden class="row"><div><label for="gcnic">Guardian CNIC</label><input type="text" id="gcnic" inputmode="numeric" placeholder="3520298765431"></div><div><label for="gmob">Guardian mobile</label><input type="tel" id="gmob" placeholder="03001112222"></div></div>
-<div id="msg"></div></div>${nav(0, "Get started", "consent")}`,
+${S.guardian ? `<div class="note" id="gotp"><b>Parent or guardian code.</b> We sent a code to your parent or guardian's mobile.${S.guardian.dev_otp ? ` <b>Demo:</b> no SMS is connected, so the code is <b>${esc(S.guardian.dev_otp)}</b>.` : ""}
+<label for="gcode">Their 6-digit code</label><input type="text" id="gcode" inputmode="numeric" maxlength="6" autocomplete="off">
+<div class="actions"><button class="primary" data-act="verifyguardian">Confirm</button><button class="ghost" data-act="resendg">Resend code</button></div></div>` : ""}
+<div id="msg"></div></div>${S.guardian ? "" : nav(0, "Get started", "consent")}`,
 
 2: () => `<h1>Verify who you are</h1><p class="lead">We confirm your CNIC (or B-Form) and send a code to your mobile.</p>
 <div class="card" id="idcard">${S.challenge ? otpForm() : idForm()}<div id="msg"></div></div>`,
@@ -122,7 +130,7 @@ ${lv === "inter_2" ? `<label class="check"><input type="checkbox" id="await"> <s
 ${CFG.demo ? `<p class="hint">Demo: fill with <button class="link" data-act="fillrolls">my demo roll numbers</button> or <button class="link" data-act="fillwrong">another student's roll (to see a name mismatch)</button>.</p>` : ""}
 <p class="hint">Not in the gazette data, or another board? <button class="link" data-act="manual">Enter my marks manually</button> (labelled unverified).</p>
 <div id="msg"></div></div>
-<div class="card" id="manualcard" hidden><h2 style="margin-top:0">Enter your marks yourself</h2><p class="hint">For results we can't find (or other boards). These are labelled <b>self-reported, pending verification</b>. The result-card upload is not built yet.</p>
+<div class="card" id="manualcard" hidden><h2 style="margin-top:0">Enter your marks yourself</h2><p class="hint">For results we can't find (or other boards). These are labelled <b>self-reported, pending verification</b>. On the next screen you can attach a photo or PDF of your result card; it is stored encrypted and only our review team can open it.</p>
 ${[["matric_10","Matric (10th)",1200,0],["inter_1","Intermediate Part-I",550,1],["inter_2","Intermediate Part-II (optional)",550,2]].map(([lv,t,tot,i]) => `<h2>${t}</h2><div class="row" data-mlevel="${lv}">
 <div><label>Board</label><input type="text" class="mboard" value="BISE Lahore"></div><div><label>Roll number</label><input type="number" class="mroll"></div><div><label>Year</label><input type="number" class="myear" value="${[2024,2025,2026][i]}"></div>
 <div><label>Marks obtained</label><input type="number" class="mgot" min="0"></div><div><label>Out of</label><input type="number" class="mtot" value="${tot}" min="1"></div>
@@ -132,7 +140,7 @@ ${lv !== "matric_10" ? `<div><label>Group</label><select class="mgroup"><option>
 4: async () => {
   const me = (await api("GET", "me")).data; S.me = me; save();
   const r = Object.fromEntries(me.results.map(x => [x.level, x]));
-  const row = (t, x) => `<tr><td>${t}</td><td>${x ? esc(x.board) + " · roll " + x.roll_number + " · " + x.year : "–"}</td><td>${x ? x.marks_obtained + " / " + x.marks_total : "Awaited"}</td><td>${x ? pct(x.percentage) : ""}</td><td>${x ? (x.status === "verified" ? `<span class="pill safe">Gazette verified</span>` : `<span class="pill reach">Self-reported, pending verification</span>`) : ""}</td></tr>`;
+  const row = (t, x) => `<tr><td>${t}</td><td>${x ? esc(x.board) + " · roll " + x.roll_number + " · " + x.year : "–"}</td><td>${x ? x.marks_obtained + " / " + x.marks_total : "Awaited"}</td><td>${x ? pct(x.percentage) : ""}</td><td>${x ? (x.status === "verified" ? `<span class="pill safe">${x.source === "gazette" ? "Gazette verified" : "Checked by our team"}</span>` : x.status === "rejected" ? `<span class="pill unlikely">Rejected by review. Check your result card and enter it again.</span>` : `<span class="pill reach">Self-reported, pending verification</span><br>${x.card_uploaded ? `<span class="pill safe">Result card uploaded</span> <button class="link" data-act="delcard" data-id="${x.id}">Remove</button>` : `<label class="hint">Attach your result card (PDF, JPG or PNG, up to 5 MB)<br><input type="file" class="cardfile" data-id="${x.id}" accept="application/pdf,image/jpeg,image/png"></label>`}`) : ""}</td></tr>`;
   return `<h1>Is this you?</h1><p class="lead">${me.results.some(x => x.status !== "verified") ? "Some marks are self-reported and not yet verified against the gazette, so chances and applications using them are marked unverified. Gazette-matched marks can't be edited." : "Marks come straight from the gazette. You can't edit them, which keeps every application honest."}</p>
 <div class="card"><dl class="kv"><dt>Name</dt><dd>${esc(me.profile.full_name)} ${me.profile.identity_verified ? `<span class="pill safe">Identity verified${CFG.demo ? " (simulated)" : ""}</span>` : `<span class="pill reach">Identity unverified</span>`}</dd><dt>Father's name</dt><dd>${esc(me.profile.father_name)}</dd><dt>Intermediate group</dt><dd>${esc(me.percentages.group)}</dd></dl>
 <div class="tablewrap"><table><thead><tr><th>Exam</th><th>Record</th><th>Marks</th><th>%</th><th>Status</th></tr></thead><tbody>${row("Matric", r.matric_10)}${row("Part-I", r.inter_1)}${row("Part-II", r.inter_2)}</tbody></table></div>
@@ -253,14 +261,28 @@ const actions = {
     if ($("#minor").checked) body.guardian = {cnic: $("#gcnic").value.replace(/\D/g, ""), mobile: $("#gmob").value};
     busy(b, true); const r = await api("POST", "consent", body); busy(b, false);
     if (!r.ok) return showErr(errBox(r));
-    S.consentId = r.data.consent_id; S.challenge = null; go(2);
+    S.consentId = r.data.consent_id; S.challenge = null;
+    if (r.data.guardian_otp_required) { S.guardian = {challenge_id: r.data.guardian_challenge_id, dev_otp: r.data.dev_otp}; save(); return render(); }
+    go(2);
   },
+  async verifyguardian(b) {
+    busy(b, true); const r = await api("POST", "auth/verify-otp", {challenge_id: S.guardian.challenge_id, code: $("#gcode").value.trim()}); busy(b, false);
+    if (!r.ok) return showErr(errBox(r));
+    S.guardian = null; go(2);
+  },
+  async resendg() {
+    const r = await api("POST", "auth/resend-otp", {challenge_id: S.guardian.challenge_id});
+    if (!r.ok) return showErr(errBox(r));
+    S.guardian.dev_otp = r.data.dev_otp; save(); render();
+  },
+  async delcard(b) { await api("DELETE", `results/${b.dataset.id}/card`); render(); },
   demo(b) { $("#cnic").value = DEMO[b.dataset.k].cnic; S.demo = b.dataset.k; save(); },
   async verifycnic(b) {
     const body = {consent_id: S.consentId, cnic: $("#cnic").value.replace(/\D/g, ""), mobile: $("#mobile").value.trim()};
     if (!$("#selfid").hidden) Object.assign(body, {name: $("#sname").value, father_name: $("#sfather").value, date_of_birth: $("#sdob").value});
     busy(b, true); const r = await api("POST", "auth/verify-cnic", body); busy(b, false);
     if (r.data?.code === "identity_details_required") { $("#selfid").hidden = false; $("#msg").innerHTML = ""; $("#sname").focus(); return; }
+    if (r.data?.code === "guardian_required") return showErr(errBox(r) + `<div class="actions"><button class="ghost" data-act="go" data-n="1">Go back and add my guardian</button></div>`);
     if (!r.ok) return showErr(errBox(r));
     S.challenge = r.data; save(); render();
   },
@@ -363,12 +385,20 @@ ${a.missing_fields.filter(m => m !== "approval").length ? `<div class="err">Stil
     await api("DELETE", "user/delete-account"); sessionStorage.clear(); S = {step: 1, token: null, unis: [], eligible: [], shortlist: []}; render();
   },
 };
+async function api2card(id, file) {
+  const r = await upload(`results/${id}/card`, file);
+  if (!r.ok) return showErr(errBox(r));
+  render();
+}
 function fillRolls(r) { document.querySelectorAll("[data-level] .roll").forEach((el, i) => { el.value = r[i]; }); $("#await").checked = r[2] === ""; }
 function openDlg(html) { $("#dlg").innerHTML = html; if (!$("#dlg").open) $("#dlg").showModal(); }
 
 document.addEventListener("click", e => { const a = e.target.closest("[data-act]"); if (a && actions[a.dataset.act]) { if (a.tagName === "SELECT") return; actions[a.dataset.act](a, e); } });
 document.addEventListener("change", e => {
   if (e.target.id === "minor") $("#guardian").hidden = !e.target.checked;
+  if (e.target.classList?.contains("cardfile") && e.target.files[0]) {
+    api2card(e.target.dataset.id, e.target.files[0]);
+  }
   if (e.target.dataset?.act === "refilter") { S.sector = e.target.value; save(); render(); }
   if (e.target.classList?.contains("uni") || e.target.classList?.contains("short")) { /* collected on Continue */ }
 });

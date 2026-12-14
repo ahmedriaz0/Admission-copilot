@@ -3,11 +3,11 @@
 Identity (api/identity.py) and SMS (api/sms.py) are adapters. Without DEMO_MODE and real credentials they return 503 (E4)
 instead of faking success. Not built yet: the chatbot and submission to the university (PU adapter, D6.2).
 """
+import hashlib
 import json
 import random
 import re
-from datetime import timedelta
-from difflib import SequenceMatcher
+from datetime import date, timedelta
 from functools import wraps
 
 from django.conf import settings
@@ -19,16 +19,21 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from accounts.crypto import lookup_hash
+from accounts.erasure import erase_student
 from accounts.models import ConsentLog, OtpChallenge, Profile, User, VerificationAttempt
 from applications.models import Application, AuditTrail, Reminder, Shortlist
 from applications.validation import validate_application_payload
 from catalog.models import Program
-from results.models import BoardResult, EntryTestScore, ReviewItem, StudentResult
+from results import gazette, storage
+from results.models import BoardResult, EntryTestScore, ResultCard, ReviewItem, SubjectMark
 
 from . import engine
-from .identity import self_declared, verifier
+from .identity import IdentityUnavailable, get_verifier, self_declared
+from .ratelimit import RateLimited, client_ip, hit
+from .sms import SmsUnavailable, send_sms
 
 LEVEL_CLASS = {"matric_10": 10, "inter_1": 11, "inter_2": 12}
+CARD_TYPES = {b"%PDF-": "application/pdf", b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png"}  # by file signature, not by name
 CNIC_RE, MOBILE_RE = re.compile(r"^\d{13}$"), re.compile(r"^03\d{9}$")
 
 
@@ -55,7 +60,7 @@ def endpoint(*methods, auth=True):
                 return JsonResponse({"code": "method_not_allowed", "message": "Method not allowed."}, status=405)
             try:
                 request.json = {}
-                if request.body and request.content_type == "application/json":
+                if request.content_type == "application/json" and request.body:
                     try:
                         request.json = json.loads(request.body)
                     except ValueError:
@@ -75,6 +80,9 @@ def endpoint(*methods, auth=True):
                 return JsonResponse(body, safe=False, status=status)
             except ApiError as e:
                 return JsonResponse(e.body, status=e.status)
+            except RateLimited as e:
+                return JsonResponse({"code": "rate_limited", "message": f"Too many requests. Try again in {e.retry_after} seconds.",
+                                     "retry_after": e.retry_after}, status=429, headers={"Retry-After": str(e.retry_after)})
         return csrf_exempt(wrapper)  # token auth in a header, no cookies, so CSRF does not apply
     return deco
 
@@ -94,24 +102,53 @@ def ids(request, name):
 
 # ---- step 1-2: consent and identity -------------------------------------------------
 
+def _age(dob_iso):
+    d = date.fromisoformat(str(dob_iso))
+    t = date.today()
+    return t.year - d.year - ((t.month, t.day) < (d.month, d.day))
+
+
+def _guardian_confirmed(user=None, consent_row=None):
+    """True if a guardian confirmed by OTP, either for this signup's consent or earlier for this account."""
+    q = ConsentLog.objects.filter(kind="guardian", guardian_confirmed_at__isnull=False)
+    return (bool(consent_row) and q.filter(student_consent=consent_row).exists()) or (bool(user) and q.filter(user=user).exists())
+
+
+def _guardian_gate(profile):
+    """Students under 18 cannot apply until a parent or guardian has confirmed by OTP (flow A1)."""
+    if profile.date_of_birth and _age(profile.date_of_birth) < 18 and not _guardian_confirmed(user=profile.user):
+        raise ApiError(403, "guardian_required", "A parent or guardian must confirm your registration by OTP before you can apply.")
+
+
 @endpoint("POST", auth=False)
 def consent(request):
     b = request.json
+    hit("consent_ip", client_ip(request))
     if b.get("granted") is not True:
         raise ApiError(422, "consent_required", "You cannot continue without consent.")
     need(b, "policy_version")
-    c = ConsentLog.objects.create(kind="data_processing", granted=True, policy_version=b["policy_version"])
     g = b.get("guardian")
     if g:
         g["mobile"] = normalize_mobile(g.get("mobile", ""))
-        if not (CNIC_RE.match(g.get("cnic", "")) and g["mobile"]):
+        g["cnic"] = str(g.get("cnic", "")).replace("-", "")
+        if not (CNIC_RE.match(g["cnic"]) and g["mobile"]):
             raise ApiError(422, "invalid", "Validation failed.", fields={"guardian": ["Valid CNIC and mobile required."]})
-        ConsentLog.objects.create(kind="guardian", granted=True, policy_version=b["policy_version"],
-                                  guardian_cnic_enc=g["cnic"], guardian_mobile_enc=g["mobile"])
-    return 201, {"consent_id": c.id, "guardian_otp_required": False}  # shortcut: guardian OTP not built
+    with transaction.atomic():  # if the guardian's SMS cannot be sent, nothing is kept
+        c = ConsentLog.objects.create(kind="data_processing", granted=True, policy_version=b["policy_version"])
+        out = {"consent_id": c.id, "guardian_otp_required": bool(g)}
+        if g:
+            row = ConsentLog.objects.create(kind="guardian", granted=True, policy_version=b["policy_version"], student_consent=c,
+                                            guardian_cnic_enc=g["cnic"], guardian_mobile_enc=g["mobile"])
+            ch, code = _send_otp(lookup_hash(g["cnic"]), g["mobile"], c, identity={"guardian_log_id": row.id}, purpose="guardian")
+            out["guardian_challenge_id"] = ch.id
+            if settings.SHOW_DEV_OTP:
+                out["dev_otp"] = code
+    return 201, out
 
 
-def _send_otp(cnic_hash, mobile, consent_row, challenge=None, cnic=None, identity=None):
+def _send_otp(cnic_hash, mobile, consent_row, challenge=None, cnic=None, identity=None, purpose="student"):
+    hit("sms_mobile", mobile)
+    purpose = challenge.purpose if challenge else purpose
     code = f"{random.randint(0, 999999):06d}"
     now = timezone.now()
     if challenge:
@@ -120,8 +157,15 @@ def _send_otp(cnic_hash, mobile, consent_row, challenge=None, cnic=None, identit
         challenge.save()
     else:
         challenge = OtpChallenge.objects.create(target_hash=lookup_hash(mobile), cnic_hash=cnic_hash, mobile_enc=mobile,
-                                                consent=consent_row, purpose="student", cnic_enc=cnic, identity=identity or {}, code_hash=lookup_hash(code),
+                                                consent=consent_row, purpose=purpose, cnic_enc=cnic, identity=identity or {}, code_hash=lookup_hash(code),
                                                 expires_at=now + timedelta(minutes=5))
+    try:
+        who = "confirm that you are the parent or guardian of a student registering" if purpose == "guardian" else "sign in"
+        send_sms(mobile, f"Your Admission Copilot code is {code}. Use it to {who}. It expires in 5 minutes.")
+    except SmsUnavailable:
+        if not challenge.consumed_at and challenge.sent_count == 1:
+            challenge.delete()  # nothing was delivered, so leave no usable code behind
+        raise ApiError(503, "service_unavailable", "We could not send the code right now. Please try again shortly.")
     return challenge, code
 
 
@@ -134,24 +178,40 @@ def verify_cnic(request):
     bad = {k: [m] for k, ok, m in (("cnic", CNIC_RE.match(cnic), "Must be 13 digits."), ("mobile", mobile, "Use a Pakistani mobile like 0300 1234567 or +92 300 1234567.")) if not ok}
     if bad:
         raise ApiError(422, "invalid", "Please fix the highlighted details.", fields=bad)
-    consent_row = ConsentLog.objects.filter(pk=b["consent_id"], granted=True).first()
+    consent_row = ConsentLog.objects.filter(pk=b["consent_id"], granted=True, kind="data_processing").first()
     if not consent_row:
         raise ApiError(403, "forbidden", "Consent is required before verification.")
     h = lookup_hash(cnic)
+    hit("cnic_ip", client_ip(request))
+    hit("cnic_target", h)
     recent = VerificationAttempt.objects.filter(cnic_hash=h, succeeded=False, created_at__gte=timezone.now() - timedelta(minutes=30))
     fails = recent.count()
     if settings.LOCKOUT_ENABLED and fails >= 3:
         raise ApiError(403, "locked", "Too many failed attempts. Try again in 30 minutes.", attempts_left=0)
-    ident = verifier.lookup(cnic)
+    ident = None
+    if settings.IDENTITY_BACKEND != "none":  # NADRA (or the demo simulation) is asked first
+        try:
+            ident = get_verifier().lookup(cnic)
+        except IdentityUnavailable:
+            raise ApiError(503, "service_unavailable", "Identity verification is temporarily unavailable. Your progress is saved; please try again later.")
+    elif not settings.ALLOW_UNVERIFIED_IDENTITY:
+        raise ApiError(503, "service_unavailable", "Identity verification is temporarily unavailable. Your progress is saved; please try again later.")
     if not ident and settings.ALLOW_UNVERIFIED_IDENTITY:
         if not b.get("name"):
-            raise ApiError(422, "identity_details_required", "NADRA is simulated and does not know this CNIC. Enter your details; your profile will be labelled unverified.")
+            raise ApiError(422, "identity_details_required", "Enter your name, father's name and date of birth. Your profile will be labelled unverified.")
         ident = self_declared(b.get("name"), b.get("father_name"), b.get("date_of_birth"))
         if not ident:
             raise ApiError(422, "invalid", "Please fix the highlighted details.", fields={"name": ["Name, father's name and a valid date of birth are required."]})
     if not ident:
         VerificationAttempt.objects.create(cnic_hash=h, succeeded=False)
         raise ApiError(403, "verification_failed", "Check the number or contact support.", **({"attempts_left": 2 - fails} if settings.LOCKOUT_ENABLED else {}))
+    if _age(ident.date_of_birth) < 18:  # age comes from the identity record, so ticking or not ticking "under 18" changes nothing
+        existing = User.objects.filter(cnic_hash=h).first()
+        if not _guardian_confirmed(user=existing, consent_row=consent_row):
+            raise ApiError(422, "guardian_required", "You are under 18. A parent or guardian must confirm by OTP first: go back, tick \"I am under 18\" and add their details.")
+        g = consent_row.guardian_rows.filter(guardian_confirmed_at__isnull=False).first()
+        if g and (g.guardian_mobile_enc == mobile or g.guardian_cnic_enc == cnic):
+            raise ApiError(422, "invalid", "The guardian must be a different person.", fields={"guardian": ["Use your parent's or guardian's own CNIC and mobile."]})
     VerificationAttempt.objects.create(cnic_hash=h, succeeded=True)
     ch, code = _send_otp(h, mobile, consent_row, cnic=cnic, identity=vars(ident))
     out = {"challenge_id": ch.id, "otp_expires_in": 300}
@@ -163,6 +223,7 @@ def verify_cnic(request):
 @endpoint("POST", auth=False)
 def verify_otp(request):
     b = request.json
+    hit("otp_ip", client_ip(request))
     need(b, "challenge_id", "code")
     ch = OtpChallenge.objects.filter(pk=b["challenge_id"], consumed_at__isnull=True).first()
     if not ch:
@@ -173,6 +234,12 @@ def verify_otp(request):
         ch.wrong_attempts += 1
         ch.save(update_fields=["wrong_attempts"])
         raise ApiError(401, "otp_invalid", "Wrong or expired code.")
+    if ch.purpose == "guardian":
+        with transaction.atomic():
+            ConsentLog.objects.filter(pk=ch.identity["guardian_log_id"]).update(guardian_confirmed_at=timezone.now())
+            ch.consumed_at = timezone.now()
+            ch.save(update_fields=["consumed_at"])
+        return {"guardian_confirmed": True}
     ident = ch.identity
     name, father, dob, cnic = ident["name"], ident["father_name"], ident["date_of_birth"], ch.cnic_enc
     with transaction.atomic():
@@ -188,14 +255,16 @@ def verify_otp(request):
         if ch.consent and not ch.consent.user:
             ch.consent.user = user
             ch.consent.save(update_fields=["user"])
-        ch.consumed_at = timezone.now()
-        ch.save(update_fields=["consumed_at"])
+            ch.consent.guardian_rows.filter(user__isnull=True).update(user=user)
+        ch.consumed_at, ch.identity, ch.cnic_enc = timezone.now(), {}, None  # the pending identity is no longer needed
+        ch.save(update_fields=["consumed_at", "identity", "cnic_enc"])
     return {"access_token": signing.dumps({"uid": user.id}, salt="auth"),
             "profile": {"full_name": name, "father_name": father, "date_of_birth": dob, "identity_verified": ident["verified"]}}
 
 
 @endpoint("POST", auth=False)
 def resend_otp(request):
+    hit("resend_ip", client_ip(request))
     need(request.json, "challenge_id")
     ch = OtpChallenge.objects.filter(pk=request.json["challenge_id"], consumed_at__isnull=True).first()
     if not ch:
@@ -217,11 +286,7 @@ def _result_json(r):
     return {"id": r.id, "level": r.level, "board": r.board, "roll_number": r.roll_number, "year": r.year,
             "exam_group": r.exam_group, "marks_obtained": r.marks_obtained, "marks_total": r.marks_total,
             "percentage": engine.pct(r.marks_obtained, r.marks_total) if r.marks_obtained is not None else None,
-            "status": r.status, "source": r.source}
-
-
-def _same_person(a, b):
-    return SequenceMatcher(None, a.lower().strip(), b.lower().strip()).ratio() >= 0.85
+            "status": r.status, "source": r.source, "card_uploaded": hasattr(r, "card")}
 
 
 @endpoint("POST")
@@ -237,26 +302,28 @@ def fetch_results(request):
             roll, year = int(e["roll_number"]), int(e["year"])
         except (TypeError, ValueError):
             raise ApiError(400, "bad_request", "roll_number and year must be numbers.")
-        rec = StudentResult.objects.filter(roll_number=roll, class_level=LEVEL_CLASS[e["level"]], year=year, board=e["board"]).first()
+        try:
+            rec = gazette.find(roll, LEVEL_CLASS[e["level"]], year, e["board"])
+        except DatabaseError:
+            raise ApiError(503, "service_unavailable", "The results database is temporarily unavailable. Please try again later.")
         if not rec:
             raise ApiError(404, "result_not_found", "Re-check board, year and roll number.")
-        # shortcut: the parser has no father's name yet (D2.1), so only the student's name is matched.
-        if not rec.name or not _same_person(rec.name, prof.full_name):
+        # Father's name is compared too as soon as the parser's table has it (results/gazette.py).
+        if not gazette.belongs_to(rec, prof):
             item = ReviewItem.objects.create(profile=prof, reason="name_mismatch", detail=f"roll {roll} ({e['level']})")
             raise ApiError(422, "name_mismatch", "Sent to manual review.", review_id=item.id)
-        BoardResult.objects.update_or_create(profile=prof, level=e["level"], defaults=dict(
+        br, _ = BoardResult.objects.update_or_create(profile=prof, level=e["level"], defaults=dict(
             board=rec.board, roll_number=roll, year=year, exam_group=rec.group or "", marks_obtained=rec.marks,
-            marks_total=engine.TOTALS[e["level"]], source="gazette", status="verified", gazette_record_id=rec.id))
+            marks_total=engine.TOTALS[e["level"]], source="gazette", status="verified", gazette_record_id=rec.id,
+            father_name=rec.father_name or ""))
+        ResultCard.objects.filter(board_result=br).delete()  # the gazette now vouches for it; keep no extra personal document
     rows = list(prof.board_results.order_by("level"))
     return {"results": [_result_json(r) for r in rows]}
 
 
 @endpoint("POST")
 def manual_result(request):
-    """E2/A4: marks typed by the student. Labelled pending verification everywhere.
-
-    shortcut: the result-card / IBCC certificate upload is not stored yet; a reviewer would need it to verify.
-    """
+    """E2/A4: marks typed by the student. Labelled pending verification everywhere. A result card can be attached afterwards."""
     b = request.json
     need(b, "level", "board", "roll_number", "year", "marks_obtained", "marks_total")
     if b["level"] not in engine.TOTALS:
@@ -269,10 +336,58 @@ def manual_result(request):
         raise ApiError(422, "invalid", "Validation failed.", fields={"marks_obtained": ["Marks must be between 0 and the total."]})
     if b["level"] in ("inter_1", "inter_2") and not b.get("exam_group"):
         raise ApiError(422, "invalid", "Validation failed.", fields={"exam_group": ["Intermediate group is required."]})
+    if BoardResult.objects.filter(profile=request.profile, level=b["level"], status="verified").exists():
+        raise ApiError(409, "result_locked", "This result has been verified and can no longer be edited. Use \"Something is wrong\" to ask for a review.")
     r, _ = BoardResult.objects.update_or_create(profile=request.profile, level=b["level"], defaults=dict(
         board=b["board"], roll_number=roll, year=year, exam_group=b.get("exam_group", ""), marks_obtained=got, marks_total=total,
         source="self_reported", status="pending_verification", gazette_record_id=None))
     return 201, _result_json(r)
+
+
+@endpoint("GET", "POST", "DELETE")
+def result_card(request, pk):
+    """Result card (PDF, JPG or PNG) for one of the student's self-reported results. Stored encrypted, never served publicly."""
+    r = BoardResult.objects.filter(pk=pk, profile=request.profile).first()
+    if not r:
+        raise ApiError(404, "not_found", "No such result.")
+    card = ResultCard.objects.filter(board_result=r).first()
+    if request.method == "GET":
+        if not card:
+            raise ApiError(404, "not_found", "No result card uploaded for this result.")
+        resp = HttpResponse(storage.load(card.storage_name), content_type=card.content_type)
+        resp["Content-Disposition"] = f'attachment; filename="result-card-{r.level}"'
+        resp["X-Content-Type-Options"] = "nosniff"
+        resp["Cache-Control"] = "private, no-store"
+        return resp
+    if request.method == "DELETE":
+        if card:
+            card.delete()
+        return HttpResponse(status=204)
+    if r.source != "self_reported":
+        raise ApiError(409, "not_needed", "This result is already verified against the gazette; no result card is needed.")
+    if int(request.META.get("CONTENT_LENGTH") or 0) > settings.RESULT_CARD_MAX_BYTES + 65536:  # refuse before reading the upload
+        raise ApiError(413, "file_too_large", f"The file is too large. The limit is {settings.RESULT_CARD_MAX_BYTES // (1024 * 1024)} MB.")
+    f = request.FILES.get("file")
+    if not f:
+        raise ApiError(422, "invalid", "Validation failed.", fields={"file": ["Choose a PDF, JPG or PNG file."]})
+    if f.size > settings.RESULT_CARD_MAX_BYTES:
+        raise ApiError(413, "file_too_large", f"The file is too large. The limit is {settings.RESULT_CARD_MAX_BYTES // (1024 * 1024)} MB.")
+    data = f.read()
+    kind = next((t for sig, t in CARD_TYPES.items() if data.startswith(sig)), None)
+    if not data or kind is None:
+        raise ApiError(422, "invalid", "Validation failed.", fields={"file": ["Only PDF, JPG or PNG files are accepted."]})
+    name = storage.save(data)
+    try:
+        with transaction.atomic():
+            ResultCard.objects.filter(board_result=r).delete()
+            card = ResultCard.objects.create(board_result=r, profile=request.profile, storage_name=name, content_type=kind,
+                                             size=len(data), sha256=hashlib.sha256(data).hexdigest())
+            if not ReviewItem.objects.filter(board_result=r, reason="card_uploaded", resolved_at__isnull=True).exists():
+                ReviewItem.objects.create(profile=request.profile, board_result=r, reason="card_uploaded", detail=f"{r.level}, roll {r.roll_number}")
+    except Exception:
+        storage.remove(name)
+        raise
+    return 201, {"result_id": r.id, "content_type": kind, "size": len(data)}
 
 
 @endpoint("POST")
@@ -536,6 +651,7 @@ def _own_app(request, pk):
 
 @endpoint("POST")
 def create_application(request):
+    _guardian_gate(request.profile)
     need(request.json, "program_id")
     prog = Program.visible.filter(pk=request.json["program_id"]).select_related("university").first()
     if not prog:
@@ -560,6 +676,7 @@ def application(request, pk):
 
 @endpoint("POST")
 def approve_application(request, pk):
+    _guardian_gate(request.profile)
     a = _own_app(request, pk)
     if request.json.get("approved") is not True:
         raise ApiError(422, "invalid", "Validation failed.", fields={"approved": ["Explicit approval is required."]})
@@ -624,7 +741,7 @@ def report(request):
 
 @endpoint("DELETE")
 def delete_account(request):
-    request.user_obj.delete()
+    erase_student(request.user_obj)
     return HttpResponse(status=204)
 
 

@@ -50,6 +50,7 @@ class ConsentLog(models.Model):
     kind = models.CharField(max_length=20, choices=Kind)
     granted = models.BooleanField()
     policy_version = models.CharField(max_length=20)
+    student_consent = models.ForeignKey("self", on_delete=models.CASCADE, null=True, blank=True, related_name="guardian_rows")  # guardian row -> the student's consent it belongs to
     guardian_cnic_enc = EncryptedTextField(null=True, blank=True)
     guardian_mobile_enc = EncryptedTextField(null=True, blank=True)
     guardian_confirmed_at = models.DateTimeField(null=True, blank=True)  # set when the guardian's OTP is verified
@@ -80,3 +81,11 @@ class VerificationAttempt(models.Model):
     cnic_hash = models.CharField(max_length=64, db_index=True)
     succeeded = models.BooleanField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class RateLimitBucket(models.Model):
+    """Fixed-window counter for one rate limit. `key` is a keyed hash of scope + client, so no raw IPs, CNICs or numbers are stored."""
+
+    key = models.CharField(max_length=64, unique=True)
+    window_start = models.DateTimeField()
+    count = models.PositiveIntegerField(default=0)

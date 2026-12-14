@@ -1,6 +1,12 @@
-"""Identity verification adapter (D2.3). Swap MockNadra for a real client once NADRA access exists."""
+"""Identity verification adapter (D2.3). Add a real NADRA client class and select it with IDENTITY_BACKEND."""
 from dataclasses import dataclass
 from datetime import date
+
+from django.conf import settings
+
+
+class IdentityUnavailable(Exception):
+    """No identity service is configured or it is down (flow exception E4)."""
 
 
 @dataclass
@@ -12,7 +18,7 @@ class Identity:
 
 
 class MockNadra:
-    """Simulated NADRA: three demo people. Nothing leaves this machine."""
+    """Simulated NADRA for DEMO_MODE only: three demo people. Nothing leaves this machine."""
 
     PEOPLE = {
         "3520212345671": Identity("Ali Raza", "Raza Ahmed", "2008-03-14", True),
@@ -24,8 +30,17 @@ class MockNadra:
         return self.PEOPLE.get(cnic)
 
 
+class NotConfigured:
+    def lookup(self, cnic):
+        raise IdentityUnavailable("No identity verification service is configured.")
+
+
+def get_verifier():
+    return MockNadra() if settings.IDENTITY_BACKEND == "mock" else NotConfigured()
+
+
 def self_declared(name, father_name, dob):
-    """Fallback for demo mode: identity typed by the student. Returns None if any part is unusable."""
+    """Demo-mode fallback: identity typed by the student. Returns None if any part is unusable."""
     name, father_name = (name or "").strip(), (father_name or "").strip()
     try:
         d = date.fromisoformat(str(dob))
@@ -34,6 +49,3 @@ def self_declared(name, father_name, dob):
     if len(name) < 3 or len(father_name) < 3 or not date(1980, 1, 1) <= d <= date.today():
         return None
     return Identity(name, father_name, d.isoformat(), False)
-
-
-verifier = MockNadra()
