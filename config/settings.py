@@ -55,6 +55,15 @@ if not DEMO_MODE and not TESTING and (IDENTITY_BACKEND == "mock" or SMS_BACKEND 
 # Identity for the pilot: NADRA (IDENTITY_BACKEND=nadra, once a client exists), self-declared (IDENTITY_BACKEND=none plus
 # ALLOW_UNVERIFIED_IDENTITY=1), or both (NADRA first, self-declared when NADRA does not know the CNIC). With neither, signup returns 503.
 
+# Chance model (D4.1). Thresholds are lower bounds in percent for Safe, Likely, Reach; below the last is Unlikely.
+CHANCE_THRESHOLDS = tuple(float(x) for x in os.environ.get("CHANCE_THRESHOLDS", "75,50,25").split(","))
+if len(CHANCE_THRESHOLDS) != 3 or not 0 < CHANCE_THRESHOLDS[2] < CHANCE_THRESHOLDS[1] < CHANCE_THRESHOLDS[0] < 100:
+    raise RuntimeError("CHANCE_THRESHOLDS must be three descending percentages between 0 and 100, e.g. 75,50,25")
+CHANCE_MIN_TRAIN_FORECASTS = int(os.environ.get("CHANCE_MIN_TRAIN_FORECASTS", "30"))  # past forecasts needed to train
+CHANCE_MIN_HOLDOUT_PROGRAMS = int(os.environ.get("CHANCE_MIN_HOLDOUT_PROGRAMS", "10"))  # programs needed to test on the latest year
+CHANCE_MAX_ECE = float(os.environ.get("CHANCE_MAX_ECE", "0.10"))  # a fit that is less reliable than this is not served
+CHANCE_SIGMA_FLOOR = float(os.environ.get("CHANCE_SIGMA_FLOOR", "1.0"))  # merit points; stops over-confidence on small samples
+CHANCE_MAX_STALE_YEARS = int(os.environ.get("CHANCE_MAX_STALE_YEARS", "2"))  # no chance if a program's newest merit is older
 TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
 TWILIO_FROM = os.environ.get("TWILIO_FROM", "")  # a Twilio number or messaging service sender id

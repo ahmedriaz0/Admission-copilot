@@ -371,11 +371,12 @@ paths:
               example:
                 disclaimer: An estimate from past data, not a guarantee of admission.
                 chances:
-                  - {program_id: 10, aggregate: 84.2, last_closing_merit: 86.1, chance_low: 30, chance_high: 40, category: reach, provisional: false, reason: "Your aggregate is 1.9% below last year's closing merit."}
+                  - {program_id: 10, aggregate: 84.2, last_closing_merit: 86.1, chance_low: 30, chance_high: 40, category: reach, provisional: false, reason: "We expect this year's closing merit near 86.0% (last year 86.1%; forecasts like this are usually off by about 2.4 points). Your aggregate is 1.8 points below that, based on 3 years of published merits."}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '503': {$ref: '#/components/responses/ChanceModelUnavailable'}
   /recommendations:
     get:
       tags: [guidance]
@@ -395,6 +396,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
+        '503': {$ref: '#/components/responses/ChanceModelUnavailable'}
   /guidance/alternates:
     get:
       tags: [guidance]
@@ -645,6 +647,7 @@ components:
     Unprocessable: {description: "Well-formed but fails validation or a business rule.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: invalid, message: "Validation failed.", fields: {cnic: ["Must be 13 digits."]}}}}}
     ServerError: {description: "Unexpected error.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: server_error, message: Something went wrong.}}}}
     Unavailable: {description: "Identity service, results database or LLM temporarily unavailable (E4). Progress is saved.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: service_unavailable, message: "Service temporarily unavailable. Resume later."}}}}
+    ChanceModelUnavailable: {description: "No usable chance model has been trained on real merit data. Only the chances and recommendations endpoints return this; the explorer, eligibility, fees and deadlines keep working.", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}, example: {code: chance_model_unavailable, message: "Chances are not available yet: the chance model has not been trained on real merit data."}}}}
   schemas:
     Error:
       type: object

@@ -389,8 +389,14 @@ def explore(request):
     return out
 
 
+def _need_model():
+    if not engine.model_ready():
+        raise ApiError(503, "chance_model_unavailable", "Chances are not available yet: the chance model has not been trained on real merit data.")
+
+
 @endpoint("GET")
 def chances(request):
+    _need_model()
     pids = ids(request, "program_ids")
     if not pids:
         raise ApiError(400, "bad_request", "program_ids is required.")
@@ -403,7 +409,7 @@ def chances(request):
         c = ev.get("chance")
         if c:
             out.append({"program_id": p.id, "program": p.name, "university": p.university.name, "aggregate": ev["aggregate"],
-                        "last_closing_merit": float(p.merits.order_by("-year").first().closing_merit),
+                        "last_closing_merit": float(p.merits.filter(category="open").order_by("-year").first().closing_merit),
                         "chance_low": c["chance_low"], "chance_high": c["chance_high"], "category": c["category"],
                         "provisional": ev["provisional"], "reason": c["reason"], "test_status": ev["test_status"]})
     return {"disclaimer": DISCLAIMER, "chances": out}
@@ -413,6 +419,7 @@ def chances(request):
 
 @endpoint("GET")
 def recommendations(request):
+    _need_model()
     prof = request.profile
     recs = engine.recommend(prof, Program.visible.select_related("university").prefetch_related("merits"))
     if not recs:
@@ -438,7 +445,7 @@ def alternates(request):
     for p in Program.visible.select_related("university").prefetch_related("merits").exclude(pk=base.pk):
         ev = engine.evaluate(prof, p)
         c = ev.get("chance")
-        if not c or p.accreditation_status == "not_accredited" or c["chance_mid"] < 50:
+        if not c or p.accreditation_status == "not_accredited" or not p.university.hec_recognised or c["chance_mid"] < engine.thresholds()[1]:
             continue
         if p.university_id == base.university_id and p.field == base.field:
             kind, why = "related_program_same_university", f"Same field at {p.university.name}, higher chance."
@@ -623,7 +630,8 @@ def delete_account(request):
 
 @endpoint("GET", auth=False)
 def config(request):
-    return {"demo": settings.DEMO_MODE}
+    t = settings.CHANCE_THRESHOLDS
+    return {"demo": settings.DEMO_MODE, "chance_thresholds": {"safe": t[0], "likely": t[1], "reach": t[2]}}
 
 
 @endpoint("GET", auth=False)

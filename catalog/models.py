@@ -162,3 +162,30 @@ class Merit(Sourced):
             raise ValidationError({"year": "Merit year cannot be in the future."})
 
 
+class ChanceModelFit(models.Model):
+    """One trained chance model (see catalog/chance.py). Real fits come from real merits; synthetic fits exist only for demo mode."""
+
+    class Source(models.TextChoices):
+        REAL = "real"
+        SYNTHETIC = "synthetic"
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    data_source = models.CharField(max_length=10, choices=Source)
+    params = models.JSONField()  # beta, sigma, n_forecasts
+    metrics = models.JSONField()  # hold-out accuracy, Brier, calibration, reliability table
+    report = models.TextField()
+    usable = models.BooleanField(help_text="False when hold-out calibration failed; unusable fits are never served.")
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"{self.data_source} fit {self.created_at:%Y-%m-%d} (holdout {self.metrics.get('holdout_year')})"
+
+
+def active_fit():
+    """The fit the app may use right now. Synthetic fits are only ever served in DEMO_MODE."""
+    qs = ChanceModelFit.objects.filter(usable=True)
+    if not settings.DEMO_MODE:
+        qs = qs.filter(data_source=ChanceModelFit.Source.REAL)
+    return qs.first()

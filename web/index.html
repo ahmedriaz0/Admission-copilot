@@ -181,22 +181,25 @@ ${p.warning ? `<div class="err">${esc(p.warning)}</div>` : ""}
 
 9: async () => {
   const r = await api("GET", "programs/chances", null, {program_ids: S.progs.map(p => p.id).join(",")});
+  if (r.status === 503) return `<h1>Your chances</h1><div class="card"><b>Chances are not available yet.</b><p>We have not finished preparing the chance estimates. You can still explore programs, fees, deadlines and your eligibility.</p></div>${nav(7, "Continue without chances", "go10")}`;
   const cs = r.data?.chances || []; S.chances = cs; save();
   return `<h1>Your chances</h1><p class="lead">${esc(r.data?.disclaimer || "")}</p>
 <div class="card tablewrap"><table><thead><tr><th>Program</th><th>Your aggregate</th><th>Last closing merit</th><th>Chance</th><th>Why</th></tr></thead><tbody>
 ${cs.map(c => `<tr><td><b>${esc(c.program)}</b><br><span class="hint">${esc(c.university)}</span></td><td>${pct(c.aggregate)}</td><td>${pct(c.last_closing_merit)}</td>
 <td style="min-width:150px">${catPill(c.category)} ${c.chance_low}–${c.chance_high}%<div class="bar" role="img" aria-label="${c.chance_low} to ${c.chance_high} percent"><span style="left:${c.chance_low}%;width:${Math.max(2, c.chance_high - c.chance_low)}%"></span></div>${c.provisional ? `<span class="pill gray">${c.test_status === "pending" ? "test pending" : "provisional"}</span>` : ""}</td>
 <td class="hint">${esc(c.reason)}</td></tr>`).join("")}</tbody></table></div>
-<p class="hint">Categories: Safe 75%+, Likely 50–74%, Reach 25–49%, Unlikely below 25%. The model is a simple placeholder until the calibrated model (D4.1) is trained on real merit data.</p>${nav(8, "Get guidance", "go10")}`;
+<p class="hint">Chances are estimates from past closing merits, shown as a range, and never a promise. Categories (Safe, Likely, Reach, Unlikely) follow the thresholds set by the platform.</p>${nav(8, "Get guidance", "go10")}`;
 },
 
 10: async () => {
   const [rec, ap] = await Promise.all([api("GET", "recommendations"), api("GET", "applications/list")]);
+  const noModel = rec.status === 503;
   const recs = rec.data?.recommendations || [], bal = rec.data?.balanced_list || {};
   const balanced = new Set(Object.values(bal).flat());
   const apps = ap.data || [];
   return `<h1>Your guidance</h1><p class="lead">Ranked by chance and fit with your interests. Weights are placeholders until the expert panel sets them.</p>
 <h2>Top programs for you</h2>
+${noModel ? `<div class="card"><b>Ranked recommendations are not available yet.</b><p>We have not finished preparing the chance estimates. You can still shortlist the programs you explored.</p>${(S.progs || []).map(p => `<label class="check"><input type="checkbox" class="short" value="${p.id}" ${S.shortlist.includes(p.id) ? "checked" : ""}> <span><b>${esc(p.name)}</b> <span class="hint">${esc(p.university)}</span></span></label>`).join("") || "<p>Go back and pick programs to explore.</p>"}</div>` : ""}
 ${recs.map(r => `<div class="card ${S.shortlist.includes(r.program_id) ? "sel" : ""}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
 <div><b>#${r.rank} ${esc(r.program)}</b> ${catPill(r.category)} ${balanced.has(r.program_id) ? `<span class="pill gray">in your balanced list</span>` : ""}<br><span class="hint">${esc(r.university)}</span></div>
 <div class="actions" style="margin:0"><label class="check" style="margin:0"><input type="checkbox" class="short" value="${r.program_id}" ${S.shortlist.includes(r.program_id) ? "checked" : ""}> Shortlist</label><button class="primary" data-act="apply" data-id="${r.program_id}">Apply</button></div></div><div style="margin-top:6px">${esc(r.reason)}</div></div>`).join("") || `<div class="card">No eligible programs yet.</div>`}

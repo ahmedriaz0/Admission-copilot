@@ -116,6 +116,33 @@ class FlowTests(TestCase):
         s, r = self.call("post", "auth/verify-cnic", {"consent_id": c["consent_id"], "cnic": "3520211112222", "mobile": "03007654321", "name": "X Y Z", "father_name": "A B C", "date_of_birth": "2008-05-01"})
         self.assertEqual((s, r["code"]), (403, "verification_failed"))
 
+    def test_without_a_chance_model_only_chances_and_recommendations_return_503(self):
+        from catalog.models import ChanceModelFit
+        ChanceModelFit.objects.all().delete()
+        tok = self.login()
+        self.fetch(tok)
+        self.call("put", "profile/interests", {"fields": ["computing_it"]}, tok)
+        _, unis = self.call("get", "universities", token=tok, fields="computing_it")
+        s, progs = self.call("get", "programs/explore", token=tok, university_ids=",".join(str(u["id"]) for u in unis), fields="computing_it")
+        self.assertEqual(s, 200)
+        self.assertTrue(progs and all(p["aggregate"] and p["fees"] and "deadline" in p for p in progs))
+        for path, q in (("programs/chances", {"program_ids": str(progs[0]["id"])}), ("recommendations", {})):
+            s, body = self.call("get", path, token=tok, **q)
+            self.assertEqual((s, body["code"]), (503, "chance_model_unavailable"), path)
+        self.assertEqual(self.call("get", "report", token=tok)[0], 200)
+
+    def test_non_hec_university_is_never_recommended(self):
+        from catalog.models import University
+        University.objects.filter(name="COMSATS University Lahore").update(hec_recognised=False)
+        tok = self.login()
+        self.fetch(tok)
+        self.call("put", "profile/interests", {"fields": ["computing_it"]}, tok)
+        _, recs = self.call("get", "recommendations", token=tok)
+        self.assertNotIn("COMSATS", str(recs))
+        _, unis = self.call("get", "universities", token=tok, fields="computing_it")
+        _, progs = self.call("get", "programs/explore", token=tok, university_ids=",".join(str(u["id"]) for u in unis), fields="computing_it")
+        self.assertTrue(any("not HEC-recognised" in (p["warning"] or "") for p in progs))
+
     def test_name_mismatch_goes_to_review(self):
         tok = self.login("3520255555551")  # Usman claims Ali's matric roll
         s, r = self.fetch(tok, roll=123456)

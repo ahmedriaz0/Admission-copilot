@@ -74,4 +74,10 @@ class Command(BaseCommand):
                 c.execute("DELETE FROM student_results")
                 c.executemany("""INSERT INTO student_results (roll_number, name, marks, board, "group", "class", year, created_at)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,datetime('now'))""", [(r[0], r[1], r[2], r[3], r[4], r[5], r[6]) for r in GAZETTE])
-        self.stdout.write(f"Seeded {University.objects.count()} universities, {Program.objects.count()} programs (demo data).")
+        from catalog.management.commands.train_chance_model import train_and_store
+        from catalog.models import ChanceModelFit
+        ChanceModelFit.objects.filter(data_source="synthetic").delete()
+        fit, _ = train_and_store("synthetic")  # demo-only model on made-up merits; never served outside DEMO_MODE
+        if not fit.usable:
+            raise CommandError("The demo chance model failed its calibration check; chances would be hidden. See train_chance_model.")
+        self.stdout.write(f"Seeded {University.objects.filter(is_demo=True).count()} demo universities, {Program.objects.filter(university__is_demo=True).count()} demo programs.")

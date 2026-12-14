@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('catalog', '0003_mark_existing_as_demo'),
+        ('catalog', '0004_chance_model_fit'),
     ]
 
     operations = [

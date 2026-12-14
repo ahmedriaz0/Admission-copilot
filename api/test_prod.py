@@ -45,4 +45,4 @@ class ProductionTests(TestCase):
     def test_health_and_config(self):
         self.assertEqual(self.client.get("/healthz", **GET).json(), {"status": "ok"})
         cfg = self.client.get("/api/v1/config", **GET).json()
-        self.assertFalse(cfg["demo"])
+        self.assertEqual((cfg["demo"], cfg["chance_thresholds"]), (False, {"safe": 75.0, "likely": 50.0, "reach": 25.0}))
