@@ -14,6 +14,8 @@ from django.db import connection
 from django.test import TestCase, override_settings
 
 from accounts.models import ConsentLog, OtpChallenge, Profile, RateLimitBucket, User
+from api.gazette_fixture import create_gazette
+from catalog.management.commands.seed_demo import GAZETTE
 from results import contract, storage
 from results.models import BoardResult, ResultCard, ReviewItem
 
@@ -332,6 +334,7 @@ class FatherNameTests(Api):
     @classmethod
     def setUpTestData(cls):
         call_command("seed_demo", verbosity=0)
+        create_gazette(GAZETTE)  # the stand-in table; seed_demo only builds it on SQLite
 
     def fetch(self, tok):
         return self.call("post", "results/fetch", {"exams": [{"level": "matric_10", "board": "BISE Lahore", "roll_number": 123456, "year": 2024}]}, tok)

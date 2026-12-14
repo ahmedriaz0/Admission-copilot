@@ -10,6 +10,8 @@ from django.test import TestCase, override_settings
 
 from accounts.models import Profile, User
 from api import engine
+from api.gazette_fixture import create_gazette
+from catalog.management.commands.seed_demo import GAZETTE
 from applications.models import AuditTrail
 from results import review
 from results.models import BoardResult, ReviewItem
@@ -23,7 +25,8 @@ P = "pw-for-test-only-123"
 class ReviewTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        call_command("seed_demo", verbosity=0)  # gives the gazette stand-in table, used only as a test fixture
+        call_command("seed_demo", verbosity=0)
+        create_gazette(GAZETTE)  # the gazette stand-in table, used only as a test fixture
         cls.user = User.objects.create(username="kid")
         cls.profile = Profile.objects.create(user=cls.user, full_name="Hina Test", father_name="Zahid Test", date_of_birth=date(2000, 1, 1))
         cls.tok = signing.dumps({"uid": cls.user.id}, salt="auth")

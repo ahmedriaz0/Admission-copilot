@@ -2,6 +2,8 @@
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 
+from api.gazette_fixture import create_gazette
+from catalog.management.commands.seed_demo import GAZETTE
 from applications.models import AuditTrail
 from accounts.models import User
 
@@ -13,6 +15,7 @@ class FlowTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         call_command("seed_demo", verbosity=0)
+        create_gazette(GAZETTE)  # the stand-in table; seed_demo only builds it on SQLite
 
     def call(self, method, path, body=None, token=None, **q):
         kw = {"HTTP_HOST": H, "content_type": "application/json"}

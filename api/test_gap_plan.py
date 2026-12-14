@@ -7,6 +7,7 @@ from django.test import TestCase, override_settings
 
 from accounts.models import Profile, User
 from api import engine
+from api.gazette_fixture import create_gazette
 from catalog.models import ChanceModelFit, Merit, Program, University
 from results.models import BoardResult, SubjectMark
 
@@ -141,14 +142,8 @@ class EndpointAndGazetteTests(TestCase):
         self.assertEqual(set(g["improvements"][0]), {"part", "subject", "current", "target", "current_marks", "target_marks", "marks_total"})
 
     def _gazette_tables(self, with_subjects=True, subject_rows=None):
-        with connection.cursor() as c:
-            c.execute("""CREATE TABLE student_results (id integer primary key, roll_number bigint, name text, marks integer, board text,
-                         "group" text, "class" integer, year integer, created_at datetime)""")
-            c.execute("INSERT INTO student_results VALUES (1, 555, 'Fic Student', 460, 'BISE X', 'ICS', 11, 2025, NULL)")
-            if with_subjects:
-                c.execute("CREATE TABLE student_subject_marks (id integer primary key, result_id bigint, subject text, marks integer, marks_total integer)")
-                c.executemany("INSERT INTO student_subject_marks (result_id, subject, marks, marks_total) VALUES (1, %s, %s, %s)",
-                              subject_rows or [("English", 100, 150), ("Physics", 160, 200), ("Maths", 200, 200)])
+        subjects = (subject_rows or [("English", 100, 150), ("Physics", 160, 200), ("Maths", 200, 200)]) if with_subjects else None
+        create_gazette(subjects=[(1, *s) for s in subjects] if subjects is not None else None)
 
     def fetch(self, prof):
         tok = signing.dumps({"uid": prof.user_id}, salt="auth")
