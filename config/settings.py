@@ -64,7 +64,15 @@ RATE_LIMITS = {
     "otp_ip": (30, 600),         # code entries per client address
     "resend_ip": (10, 600),      # resend requests per client address
     "sms_mobile": (5, 3600),     # SMS codes sent to one mobile number (student or guardian)
+    "chat_user": (30, 600),      # chatbot questions per signed-in student
 }
+
+# Chatbot (D5). "retrieval" (default) answers from verified catalog rows and needs no key. "llm" only rephrases those rows and
+# needs a provider registered in api/chatbot.py PROVIDERS (none yet): until then it answers 503, never silently falls back.
+CHATBOT_BACKEND = os.environ.get("CHATBOT_BACKEND", "retrieval")
+CHATBOT_LLM_PROVIDER = os.environ.get("CHATBOT_LLM_PROVIDER", "")
+CHATBOT_MAX_QUESTION = 1000
+CHATBOT_MAX_FACTS = 8
 
 # Uploaded result cards: private folder (never under static/media), encrypted, size-limited.
 PRIVATE_STORAGE_ROOT = Path(os.environ.get("PRIVATE_STORAGE_ROOT", BASE_DIR / "private_storage"))

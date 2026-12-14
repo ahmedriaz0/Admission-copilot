@@ -665,6 +665,7 @@ paths:
       tags: [chatbot]
       operationId: chatbotQuery
       summary: Answer from verified university data only; every answer cites an official source
+      description: "Retrieval-only by default (no API key). Facts come only from catalog rows with a real source link and verification date; each answer cites them in `sources`. When nothing verified supports an answer, `refused` is true, `sources` is empty and the answer says it does not know and points to the official page. CNICs, phone numbers, emails, roll numbers and anything that looks like marks are masked in the question before use; the question is never stored or logged. Returns 503 when the data or the configured language-model provider is not available (no silent fallback)."
       x-flow-step: 11
       requestBody:
         required: true
@@ -677,17 +678,18 @@ paths:
                 question: {type: string, maxLength: 1000}
                 university_id: {type: integer}
                 program_id: {type: integer}
-            example: {question: "What documents do I need for PU?"}
+            example: {question: "What is the fee per semester for BS Computer Science at Fiction University?"}
       responses:
         '200':
           description: Answer, or a refusal when no verified context exists.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ChatAnswer'}
-              example: {answer: "Bring your CNIC, matric and inter certificates.", refused: false, sources: [{url: "https://pu.edu.pk/admissions", last_verified_date: "2026-07-01"}]}
+              example: {answer: "BS Computer Science at Fiction University: fee per semester PKR 45,000. [1]", refused: false, sources: [{url: "https://fiction.edu.pk/fees", last_verified_date: "2026-07-01"}]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/ServerError'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /report:

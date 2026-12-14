@@ -27,7 +27,7 @@ from catalog.models import Program
 from results import gazette, storage
 from results.models import BoardResult, EntryTestScore, ResultCard, ReviewItem, SubjectMark
 
-from . import engine, readiness
+from . import chatbot as chat, engine, readiness
 from .identity import IdentityUnavailable, get_verifier, self_declared
 from .ratelimit import RateLimited, client_ip, hit
 from .sms import SmsUnavailable, send_sms
@@ -725,7 +725,22 @@ def applications_list(request):
 
 @endpoint("POST")
 def chatbot(request):
-    raise ApiError(503, "service_unavailable", "The chatbot is not built yet (deliverable D5).")
+    q = request.json.get("question")
+    if not isinstance(q, str) or not q.strip():
+        raise ApiError(422, "invalid", "Validation failed.", fields={"question": ["Required."]})
+    if len(q) > settings.CHATBOT_MAX_QUESTION:
+        raise ApiError(422, "invalid", "Validation failed.", fields={"question": [f"At most {settings.CHATBOT_MAX_QUESTION} characters."]})
+    ids = {}
+    for k in ("university_id", "program_id"):
+        v = request.json.get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int)):
+            raise ApiError(422, "invalid", "Validation failed.", fields={k: ["Must be an integer."]})
+        ids[k] = v
+    hit("chat_user", request.user_obj.pk)
+    try:
+        return chat.answer(q.strip(), **ids)
+    except chat.ChatUnavailable as e:
+        raise ApiError(503, "service_unavailable", str(e))
 
 
 @endpoint("GET")

@@ -227,6 +227,8 @@ ${nav(9, "Save shortlist and finish", "finish")}`;
 <div class="card"><h2 style="margin-top:0">${esc(p.full_name)}</h2><dl class="kv"><dt>Father's name</dt><dd>${esc(p.father_name)}</dd><dt>Group</dt><dd>${esc(p.group)}</dd><dt>Matric</dt><dd>${pct(p.matric)}</dd><dt>Intermediate</dt><dd>${pct(p.inter)} ${p.provisional ? "(provisional)" : ""}</dd></dl></div>
 <div class="card tablewrap"><h2 style="margin-top:0">Shortlisted programs</h2><table><thead><tr><th>Program</th><th>Aggregate</th><th>Chance</th><th>Deadline</th></tr></thead><tbody>${r.programs.map(x => `<tr><td><b>${esc(x.program)}</b><br><span class="hint">${esc(x.university)}</span></td><td>${pct(x.aggregate)}</td><td>${catPill(x.category)} ${x.chance_low}–${x.chance_high}%</td><td>${esc(x.deadline || "–")}</td></tr>`).join("") || `<tr><td colspan="4">Nothing shortlisted.</td></tr>`}</tbody></table></div>
 <p class="hint">${esc(r.disclaimer)}${CFG.demo ? " Demo data: merits and fees are placeholders." : ""}</p>
+<div class="card noprint"><b>Questions?</b> Ask about fees, deadlines, seats, eligibility, merit history or accreditation. Answers come only from verified university pages and cite them. Do not type your CNIC, phone number or marks.
+<div style="display:flex;gap:.5rem;margin-top:.5rem"><input type="text" id="chatq" maxlength="1000" placeholder="e.g. What is the fee per semester for BS Computer Science at ...?" aria-label="Your question"><button class="ghost" data-act="ask" style="flex:none">Ask</button></div><div id="chata" aria-live="polite"></div></div>
 <div class="actions"><button class="ghost" data-act="go" data-n="10">Back</button><button class="primary" data-act="print">Print / save as PDF</button><button class="ghost" data-act="del">Delete my data</button></div>`;
 },
 };
