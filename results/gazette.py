@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from django.db import connections, router
+from django.db import connections, router, transaction
 
 from .models import StudentResult, StudentSubjectMark
 
@@ -49,6 +49,12 @@ def consistent(marks, subjects):
 
 def find(roll, class_level, year, board):
     """The matching gazette record or None. Raises django.db.DatabaseError if the gazette database is down."""
+    # A savepoint, so a missing table or a dropped connection cannot leave the caller's PostgreSQL transaction aborted.
+    with transaction.atomic(using=router.db_for_read(StudentResult) or "default"):
+        return _find(roll, class_level, year, board)
+
+
+def _find(roll, class_level, year, board):
     qs = StudentResult.objects.filter(roll_number=roll, class_level=class_level, year=year, board=board)
     has_father = _has_father_column()
     if not has_father:

@@ -1,12 +1,15 @@
 """Is the app ready to run for real students? Reports names and states only, never a secret value.
 
+Every probe that reads a table runs inside its own savepoint (transaction.atomic). On PostgreSQL a failed query aborts the whole
+surrounding transaction, so without the savepoint one missing table would break every later query in the same request or test.
+
 Used by `python manage.py check_readiness` (everything) and by GET /api/v1/config (the cheap student-facing subset)."""
 import os
 from pathlib import Path
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, router, transaction
 from django.db.migrations.executor import MigrationExecutor
 
 OK, WARN, MISSING = "ok", "warn", "missing"
@@ -52,8 +55,9 @@ def settings_checks():
 
 def migrations_check():
     try:
-        ex = MigrationExecutor(connection)
-        pending = ex.migration_plan(ex.loader.graph.leaf_nodes())
+        with transaction.atomic():
+            ex = MigrationExecutor(connection)
+            pending = ex.migration_plan(ex.loader.graph.leaf_nodes())
     except DatabaseError:
         return _c("migrations", MISSING, "the database cannot be read")
     return _c("migrations", MISSING if pending else OK, f"{len(pending)} migration(s) not applied: run python manage.py migrate" if pending else "all migrations applied")
@@ -83,13 +87,19 @@ def sms_check():
 def gazette_check():
     from results.models import StudentResult
     try:
-        StudentResult.objects.values("id")[:1].exists()
+        with transaction.atomic(using=router.db_for_read(StudentResult) or "default"):  # the gazette may be a separate connection
+            StudentResult.objects.values("id")[:1].exists()
         return _c("gazette", OK, "the gazette results table can be read", True)
     except DatabaseError:
         return _c("gazette", MISSING, "the gazette database cannot be reached or has no student_results table (students can still enter marks by hand)", True)
 
 
 def catalog_checks():
+    with transaction.atomic():
+        return _catalog_checks()
+
+
+def _catalog_checks():
     from catalog.models import ChanceModelFit, Merit, Program, University
     unis = University.objects.filter(is_demo=False).count()
     progs = Program.objects.filter(university__is_demo=False).count()
@@ -112,25 +122,27 @@ def key_matches_data():
     from results.models import ResultCard
     from results import storage
     try:
-        if User.objects.exclude(cnic_enc=None).exists() is False and not ResultCard.objects.exists():
-            return _c("key_matches_data", OK, "nothing encrypted yet to test against")
-        u = User.objects.exclude(cnic_enc=None).first()
-        if u:
-            u.cnic_enc  # decrypts on load
-        c = ResultCard.objects.first()
-        if c:
-            storage.load(c.storage_name)
+        with transaction.atomic():
+            if User.objects.exclude(cnic_enc=None).exists() is False and not ResultCard.objects.exists():
+                return _c("key_matches_data", OK, "nothing encrypted yet to test against")
+            u = User.objects.exclude(cnic_enc=None).first()
+            if u:
+                u.cnic_enc  # decrypts on load
+            c = ResultCard.objects.first()
+            if c:
+                storage.load(c.storage_name)
     except Exception:
         return _c("key_matches_data", MISSING, "FIELD_ENCRYPTION_KEY / PRIVATE_STORAGE_ROOT do not open the stored data: wrong key, or the key and the data come from different backups")
     return _c("key_matches_data", OK, "the encryption key opens the stored data")
 
 
 def full_report():
-    out = settings_checks() + [migrations_check()]
+    out = settings_checks() + [migrations_check(), identity_check(), sms_check(), gazette_check()]  # gazette_check never raises
     try:
-        out += [identity_check(), sms_check(), gazette_check()] + catalog_checks() + [key_matches_data()]
+        out += catalog_checks()
     except DatabaseError:
         out.append(_c("database_read", MISSING, "tables could not be read (run migrate)"))
+    out.append(key_matches_data())  # never raises
     return out
 
 

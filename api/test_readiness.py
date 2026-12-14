@@ -3,11 +3,15 @@ import io
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import DatabaseError, connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 
 from accounts.models import User
 from api import readiness
+from api.gazette_fixture import drop_gazette
 from catalog.models import ChanceModelFit, Merit, Program, University
+from results import gazette
 
 H = {"HTTP_HOST": "localhost"}
 SRC = "https://fictional-uni.edu.pk/m"
@@ -97,3 +101,50 @@ class ReadinessTests(TestCase):
             self.assertNotIn(secret, text)
         self.assertIn("[OK     ] sms", text)
         self.assertIn("[MISSING] chance_model", text)
+
+
+@override_settings(DEMO_MODE=False, SMS_BACKEND="none", IDENTITY_BACKEND="none", ALLOW_UNVERIFIED_IDENTITY=False)
+class MissingGazetteTableTests(TestCase):
+    """On PostgreSQL a failed query aborts the whole transaction (every later query then fails). Each probe must therefore run in its own
+    savepoint, so a missing gazette table is just a 'not ready' item. These run inside the test's transaction, like a request would."""
+
+    def setUp(self):
+        drop_gazette()  # no student_results table at all
+
+    def savepoints_around_the_failed_query(self, queries):
+        """(a savepoint was opened, and later rolled back to): the failed query happened inside it."""
+        sql = [q["sql"] for q in queries]
+        i = next((n for n, q in enumerate(sql) if q.startswith("SAVEPOINT")), None)
+        return i is not None, i is not None and any(q.startswith("ROLLBACK TO SAVEPOINT") for q in sql[i + 1:])
+
+    def test_report_completes_and_later_queries_still_work(self):
+        with CaptureQueriesContext(connection) as cap:
+            report = {r["code"]: r["state"] for r in readiness.full_report()}
+        self.assertEqual(report["gazette"], "missing")
+        self.assertIn("catalog", report)  # the probes after the gazette one still ran
+        self.assertIn("key_matches_data", report)
+        self.assertEqual(self.savepoints_around_the_failed_query(cap.captured_queries), (True, True))
+        self.assertEqual(University.objects.count(), 0)  # a plain query afterwards: the transaction is not broken
+
+    def test_config_lists_gazette_and_the_rest_and_the_request_survives(self):
+        r = self.client.get("/api/v1/config", **H)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(set(r.json()["not_ready"]), {"identity", "sms", "catalog", "chance_model", "gazette"})
+        self.assertEqual(Program.objects.count(), 0)
+
+    def test_finding_a_result_without_the_table_raises_cleanly_and_leaves_the_transaction_usable(self):
+        with CaptureQueriesContext(connection) as cap:
+            with self.assertRaises(DatabaseError):
+                gazette.find(1, 10, 2024, "BISE X")
+        self.assertEqual(self.savepoints_around_the_failed_query(cap.captured_queries), (True, True))
+        self.assertEqual(User.objects.count(), 0)
+
+    def test_results_fetch_answers_503_and_the_transaction_survives(self):
+        from django.core import signing
+        from accounts.models import Profile
+        p = Profile.objects.create(user=User.objects.create(username="gz"), full_name="A B", father_name="C D")
+        tok = signing.dumps({"uid": p.user_id}, salt="auth")
+        r = self.client.post("/api/v1/results/fetch", data={"exams": [{"level": "matric_10", "board": "BISE X", "roll_number": 1, "year": 2024}]},
+                             content_type="application/json", HTTP_AUTHORIZATION=f"Bearer {tok}", **H)
+        self.assertEqual((r.status_code, r.json()["code"]), (503, "service_unavailable"))
+        self.assertEqual(Profile.objects.count(), 1)
