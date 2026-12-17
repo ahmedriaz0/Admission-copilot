@@ -83,7 +83,7 @@ numbers is heuristic. No language-model provider is connected; `CHATBOT_BACKEND=
 
 **Guided-mode data pack is a helper, not a submission.** There is no per-university adapter and nothing is sent anywhere. The steps are
 generic because we hold no verified portal-specific instructions. The PDF prints Latin characters only (other characters show as `?`; the JSON
-is exact). The pack is refused if the student's records changed after approval. The stored application snapshot holds the CNIC and mobile number unencrypted (see the security checklist).
+is exact). The pack is refused if the student's records changed after approval. The stored application snapshot holds no CNIC or mobile number, only keyed hashes of them; the pack reads the numbers from the encrypted user record. Migration `applications.0002` removes the plain numbers from older rows and can be reversed only by copying the numbers back from the student's current record. Backups taken before it still contain them.
 
 **Recommendation weights are provisional.** 60% chance and 40% interest fit are a starting point, not a validated optimum. Interest fit is
 binary (1.0 if the field matches a chosen field, 0.3 if not). Ranking is only available once the chance model is trained on real merits.

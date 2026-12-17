@@ -32,7 +32,7 @@ the matching key leaves every CNIC and mobile unreadable.
 - [ ] Uploaded files are accepted only as PDF, JPG or PNG by content signature, limited to `RESULT_CARD_MAX_BYTES`, and always downloaded as attachments with `nosniff`.
 - [ ] The database disk itself is encrypted by the host (disk encryption) as a second layer: names, marks and dates of birth are stored in plain columns.
 - [ ] Known gap: no key rotation tool (see `known_limits.md`).
-- [ ] **Known gap (found while building the data pack): `Application.payload` is a plain JSON column and holds the student's CNIC and mobile number in clear text** (the approved snapshot must contain them, because the JSON Schema requires them). The `User` fields are encrypted; this copy is not. It is deleted with the student, and covered by disk encryption and backup protection, but it is the one place identity numbers sit unencrypted in the database. Proposed fix (not built): encrypt the payload column the same way as the other fields, or keep CNIC and mobile out of the stored snapshot and fill them in when the pack is generated.
+- [ ] The stored application snapshot (`Application.payload`) holds no CNIC or mobile number: only keyed hashes of them, to notice a change. The numbers exist only encrypted on the user record and are added back when a response or data pack is built. After upgrading, check that no old row still has them (see the migration note in `known_limits.md`); old database backups from before migration `applications.0002` still contain them.
 
 ## 4. Deleting a student's data everywhere
 
