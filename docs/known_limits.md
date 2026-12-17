@@ -72,6 +72,10 @@ CNIC or marks), or anything a student already downloaded. The audit trail is kep
 **No key rotation.** Changing `FIELD_ENCRYPTION_KEY` makes existing CNICs, mobile numbers and result cards unreadable. A
 re-encryption tool has not been built.
 
+The same key also keys the CNIC and mobile hashes stored in each application's snapshot (`identity_hashes`). Rotating it would make every
+stored hash mismatch, so every approved application would be reported as stale (409 `payload_stale`) until it is withdrawn and re-made. A key
+rotation therefore needs a re-hash step for applications as well as the re-encryption tool.
+
 **No automatic submission.** Applications are approved and recorded; nothing is sent to a university. There is no PU adapter,
 and there will not be one without PU's written permission.
 
