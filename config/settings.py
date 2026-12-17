@@ -190,7 +190,7 @@ else:
 
 # The gazette parser's Supabase Postgres (student_results). Read-only; Django never migrates it.
 # Supabase needs GAZETTE_DB_SSLMODE=require; use a database role that can only SELECT on student_results.
-if os.environ.get("GAZETTE_DB_HOST"):
+if os.environ.get("GAZETTE_DB_HOST") and not DEMO_MODE:  # a demo never reads the real gazette; seed_demo builds a stand-in table
     DATABASES["gazette"] = _pg("GAZETTE_DB_")
 DATABASE_ROUTERS = ["results.routers.GazetteRouter"]
 

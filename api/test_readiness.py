@@ -9,7 +9,8 @@ from django.test.utils import CaptureQueriesContext
 
 from accounts.models import User
 from api import readiness
-from api.gazette_fixture import drop_gazette
+from api.gazette_fixture import create_gazette, drop_gazette
+from catalog.management.commands.seed_demo import GAZETTE
 from catalog.models import ChanceModelFit, Merit, Program, University
 from results import gazette
 
@@ -148,3 +149,37 @@ class MissingGazetteTableTests(TestCase):
                              content_type="application/json", HTTP_AUTHORIZATION=f"Bearer {tok}", **H)
         self.assertEqual((r.status_code, r.json()["code"]), (503, "service_unavailable"))
         self.assertEqual(Profile.objects.count(), 1)
+
+
+DEMO = dict(DEMO_MODE=True, DJANGO_DEBUG=True, SMS_BACKEND="console", IDENTITY_BACKEND="mock", ALLOW_UNVERIFIED_IDENTITY=True, SHOW_DEV_OTP=True)
+
+
+@override_settings(**DEMO)
+class DemoModeReadinessTests(TestCase):
+    """In demo mode the student-facing 'not ready' list must name only what a demo run is really missing."""
+
+    def not_ready(self):
+        return set(self.client.get("/api/v1/config", **H).json()["not_ready"])
+
+    def test_a_seeded_demo_run_reports_nothing_missing(self):
+        call_command("seed_demo", verbosity=0)  # demo universities, programs, merits and the synthetic chance model
+        create_gazette(GAZETTE)
+        self.assertEqual(self.not_ready(), set())
+
+    def test_an_empty_demo_run_reports_only_the_data_that_is_missing(self):
+        create_gazette(GAZETTE)
+        self.assertEqual(self.not_ready(), {"catalog", "chance_model"})  # never identity or sms: the simulations are the demo's services
+
+    def test_the_command_passes_for_a_seeded_demo_and_fails_for_an_empty_one(self):
+        create_gazette(GAZETTE)
+        with self.assertRaisesRegex(CommandError, "Demo not ready: catalog, chance_model"):
+            call_command("check_readiness", stdout=io.StringIO())
+        call_command("seed_demo", verbosity=0)
+        out = io.StringIO()
+        call_command("check_readiness", stdout=out)  # does not raise
+        self.assertIn("still see as missing in this demo: nothing.", out.getvalue())
+
+    def test_the_strict_operator_report_still_says_demo_is_not_production_ready(self):
+        call_command("seed_demo", verbosity=0)
+        states = {r["code"]: r["state"] for r in readiness.full_report()}
+        self.assertEqual((states["demo_mode"], states["identity"], states["sms"]), ("missing", "missing", "missing"))

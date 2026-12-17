@@ -63,8 +63,11 @@ def migrations_check():
     return _c("migrations", MISSING if pending else OK, f"{len(pending)} migration(s) not applied: run python manage.py migrate" if pending else "all migrations applied")
 
 
-def identity_check():
+def identity_check(demo=False):
+    """demo=True judges a demo run by what a demo needs: the simulated identity is the intended service there."""
     nadra, selfd = settings.IDENTITY_BACKEND == "nadra", settings.ALLOW_UNVERIFIED_IDENTITY
+    if settings.IDENTITY_BACKEND == "mock" and demo:
+        return _c("identity", OK, "simulated identity (demo mode only)", True)
     if settings.IDENTITY_BACKEND == "mock":
         return _c("identity", MISSING, "IDENTITY_BACKEND=mock is a simulation", True)
     if selfd:
@@ -74,8 +77,10 @@ def identity_check():
     return _c("identity", MISSING, "no identity mode chosen (set ALLOW_UNVERIFIED_IDENTITY=1 for self-declared)", True)
 
 
-def sms_check():
+def sms_check(demo=False):
     b = settings.SMS_BACKEND
+    if b == "console" and demo:
+        return _c("sms", OK, "codes are shown on screen and in the server log (demo mode only)", True)
     if b == "console":
         return _c("sms", MISSING, "SMS_BACKEND=console only logs codes (demo)", True)
     if b != "twilio":
@@ -94,25 +99,27 @@ def gazette_check():
         return _c("gazette", MISSING, "the gazette database cannot be reached or has no student_results table (students can still enter marks by hand)", True)
 
 
-def catalog_checks():
+def catalog_checks(demo=False):
     with transaction.atomic():
-        return _catalog_checks()
+        return _catalog_checks(demo)
 
 
-def _catalog_checks():
+def _catalog_checks(demo):
+    """demo=True also counts the placeholder rows and the synthetic chance model, because that is what a demo run shows."""
     from catalog.models import ChanceModelFit, Merit, Program, University
-    unis = University.objects.filter(is_demo=False).count()
-    progs = Program.objects.filter(university__is_demo=False).count()
-    merits = Merit.objects.filter(program__university__is_demo=False).count()
+    skip = {} if demo else {"is_demo": False}
+    unis = University.objects.filter(**skip).count()
+    progs = Program.objects.filter(**{"university__" + k: v for k, v in skip.items()}).count()
+    merits = Merit.objects.filter(**{"program__university__" + k: v for k, v in skip.items()}).count()
     years = {}
-    for pid, y in Merit.objects.filter(category="open", program__university__is_demo=False).values_list("program_id", "year"):
+    for pid, y in Merit.objects.filter(category="open", **{"program__university__" + k: v for k, v in skip.items()}).values_list("program_id", "year"):
         years.setdefault(pid, set()).add(y)
     deep = sum(len(v) >= 3 for v in years.values())
-    out = [_c("catalog", OK if unis and progs else MISSING, f"{unis} universities, {progs} programs, {merits} merits (real, non-demo)" if unis and progs
-              else "no real universities and programs imported yet (see catalog/csv_templates/GUIDE.md)", True),
+    out = [_c("catalog", OK if unis and progs else MISSING, f"{unis} universities, {progs} programs, {merits} merits ({'demo rows included' if demo else 'real, non-demo'})" if unis and progs
+              else "no universities and programs yet: run seed_demo" if demo else "no real universities and programs imported yet (see catalog/csv_templates/GUIDE.md)", True),
            _c("merit_depth", OK if deep >= 15 else MISSING, f"{deep} program(s) with 3+ years of open merit; 15 are needed to train the chance model")]
-    fit = ChanceModelFit.objects.filter(usable=True, data_source="real").first()
-    out.append(_c("chance_model", OK if fit else MISSING, "a real chance model is trained" if fit else "no real chance model yet: chances and recommendations return 503", True))
+    fit = ChanceModelFit.objects.filter(usable=True, **({} if demo else {"data_source": "real"})).first()
+    out.append(_c("chance_model", OK if fit else MISSING, ("a chance model is trained (synthetic data is allowed in demo mode)" if demo else "a real chance model is trained") if fit else ("no chance model yet: run train_chance_model --synthetic" if demo else "no real chance model yet: chances and recommendations return 503"), True))
     return out
 
 
@@ -149,9 +156,10 @@ def full_report():
 def student_not_ready():
     """Codes of things a student would run into. Cheap enough for /config; the slow ones are cached briefly."""
     def compute():
-        checks = [identity_check(), sms_check()]
+        demo = settings.DEMO_MODE  # a demo run is judged by what a demo needs (simulated identity, console SMS, demo rows)
+        checks = [identity_check(demo), sms_check(demo)]
         try:
-            checks += [gazette_check()] + catalog_checks()
+            checks += [gazette_check()] + catalog_checks(demo)
         except DatabaseError:
             checks.append(_c("catalog", MISSING, "", True))
         return [c["code"] for c in checks if c["student"] and c["state"] == MISSING]
