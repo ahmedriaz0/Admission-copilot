@@ -17,6 +17,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from xml.sax.saxutils import escape
 
 from api.chatbot import _ok
+from . import payload
 from .validation import validate_application_payload
 
 LEVEL_NAMES = {"matric_10": "Matric (Class 10)", "inter_1": "Intermediate Part-I", "inter_2": "Intermediate Part-II"}
@@ -24,8 +25,9 @@ STATUS_TEXT = {"verified": "verified", "pending_verification": "entered by you, 
 
 
 def to_json(app):
-    validate_application_payload(app.payload)  # raises ValidationError: never hand out a pack that fails the schema
-    return json.dumps(app.payload, indent=2, ensure_ascii=False)
+    p = payload.full(app)  # the CNIC and mobile come from the encrypted user record, not from the stored snapshot
+    validate_application_payload(p)  # raises ValidationError: never hand out a pack that fails the schema
+    return json.dumps(p, indent=2, ensure_ascii=False)
 
 
 def _t(s):
@@ -67,7 +69,7 @@ def steps(program):
 
 
 def build_pdf(app):
-    p, prog, prof = app.payload, app.program, app.profile
+    p, prog, prof = payload.full(app), app.program, app.profile
     uni, a = prog.university, p["applicant"]
     ss = getSampleStyleSheet()
     h, body, small = ss["Heading2"], ss["BodyText"], ss["BodyText"].clone("small", fontSize=8, textColor=colors.HexColor("#555555"))

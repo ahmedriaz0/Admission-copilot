@@ -23,6 +23,7 @@ from accounts.erasure import erase_student
 from accounts.models import ConsentLog, OtpChallenge, Profile, User, VerificationAttempt
 from applications.models import Application, AuditTrail, Reminder, Shortlist
 from applications import datapack as datapack_mod
+from applications import payload
 from applications.validation import validate_application_payload
 from catalog.models import Program
 from results import gazette, storage
@@ -639,7 +640,7 @@ def _missing(payload):
 
 def _app_json(a, note=None):
     out = {"id": a.id, "program_id": a.program_id, "program": a.program.name, "university": a.program.university.name,
-           "status": a.status, "missing_fields": _missing(a.payload), "payload": a.payload, "external_ref": a.external_ref}
+           "status": a.status, "missing_fields": _missing(payload.full(a)), "payload": payload.full(a), "external_ref": a.external_ref}
     if note:
         out["note"] = note
     return out
@@ -670,7 +671,7 @@ def create_application(request):
     if prof.applications.filter(program=prog, status__in=["approved", "submitted"]).exists():
         raise ApiError(422, "already_applied", "You already approved an application to this program.")
     a, _ = Application.objects.update_or_create(profile=prof, program=prog, status__in=["draft", "awaiting_approval"],
-                                                defaults=dict(status="awaiting_approval", payload=_payload(prof, prog)))
+                                                defaults=dict(status="awaiting_approval", payload=payload.strip(_payload(prof, prog))))
     return 201, _app_json(a)
 
 
@@ -697,7 +698,7 @@ def approve_application(request, pk):
         validate_application_payload(fresh)
     except ValidationError as e:
         raise ApiError(422, "invalid", "Validation failed.", fields={"payload": e.messages})
-    a.payload, a.status, a.approved_at = fresh, "approved", now
+    a.payload, a.status, a.approved_at = payload.strip(fresh), "approved", now  # no CNIC or mobile is stored
     a.save()
     AuditTrail.objects.create(actor=request.user_obj, action="application.approved", object_type="application", object_id=str(a.pk),
                               metadata={"program": a.program.name, "university": a.program.university.name})
@@ -715,7 +716,7 @@ def datapack(request, pk):
     if fmt not in ("pdf", "json"):
         raise ApiError(422, "invalid", "Validation failed.", fields={"format": ["Use pdf or json."]})
     fresh = _payload(request.profile, a.program)
-    if {k: v for k, v in a.payload.items() if k != "approval"} != fresh:
+    if {k: v for k, v in a.payload.items() if k != "approval"} != payload.strip(fresh):
         raise ApiError(409, "payload_stale", "Your records changed after you approved this application. Withdraw it and apply again.")
     try:
         content = datapack_mod.to_json(a) if fmt == "json" else datapack_mod.build_pdf(a)

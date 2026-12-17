@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 
+from . import payload as snapshot
 from .validation import validate_application_payload
 
 
@@ -32,7 +33,7 @@ class Application(models.Model):
     def clean(self):
         # Only approved or later applications carry a complete payload.
         if self.status not in (self.Status.DRAFT, self.Status.AWAITING_APPROVAL, self.Status.WITHDRAWN):
-            validate_application_payload(self.payload)
+            validate_application_payload(snapshot.full(self))
 
 
 class Shortlist(models.Model):

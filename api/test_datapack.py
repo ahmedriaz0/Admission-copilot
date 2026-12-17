@@ -4,18 +4,21 @@ import re
 from datetime import date, timedelta
 
 from django.core import signing
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from accounts.models import ConsentLog, Profile, User
 from api import chatbot
 from applications.models import Application, AuditTrail
+from applications.payload import full, strip
 from applications.validation import validate_application_payload
 from catalog.models import Program, University
 from results.models import BoardResult
 
 H = {"HTTP_HOST": "localhost"}
 SRC = "https://fiction.edu.pk/admissions"
+CNIC, MOBILE = "3520212345671", "03001234567"
 
 
 def pdf_text(pdf):
@@ -68,7 +71,7 @@ class DataPackTests(TestCase):
         self.assertEqual((r.status_code, r["Content-Type"]), (200, "application/json"))
         data = json.loads(r.content)
         validate_application_payload(data)  # the existing JSON Schema
-        self.assertEqual(data, Application.objects.get(pk=i).payload)
+        self.assertEqual(data, self.call("get", f"applications/{i}").json()["payload"])  # the approved payload, numbers read from the user record
         self.assertEqual(data["applicant"]["cnic"], "3520212345671")
         self.assertEqual((r["Cache-Control"], r["X-Content-Type-Options"]), ("no-store", "nosniff"))
         self.assertIn("attachment", r["Content-Disposition"])
@@ -152,3 +155,76 @@ class DataPackTests(TestCase):
         r = self.call("get", f"applications/{i}/datapack")
         self.assertEqual(r.status_code, 409)
         check(SPEC["components"]["schemas"]["Error"], r.json(), "409")
+
+    # ---- the stored snapshot never holds a CNIC or mobile number (they live only, encrypted, on the user record) ----
+
+    def raw_payloads(self):
+        with connection.cursor() as c:
+            c.execute("select payload from applications_application")
+            return " ".join(str(r[0]) for r in c.fetchall())
+
+    def test_no_cnic_or_mobile_in_the_database_row_at_any_stage(self):
+        a = self.call("post", "applications", {"program_id": self.prog.id}).json()  # draft/awaiting approval
+        for secret in (CNIC, MOBILE, "3520212345671"[:5] + "-" + CNIC[5:12]):
+            self.assertNotIn(secret, self.raw_payloads())
+        self.assertEqual(self.call("post", f"applications/{a['id']}/approve", {"approved": True, "payload": a["payload"]}).status_code, 202)
+        stored = Application.objects.get(pk=a["id"]).payload
+        self.assertNotIn("cnic", stored["applicant"])
+        self.assertNotIn("mobile", stored["applicant"])
+        for secret in (CNIC, MOBILE):
+            self.assertNotIn(secret, self.raw_payloads())
+        self.assertEqual(set(stored["identity_hashes"]), {"cnic", "mobile"})
+
+    def test_the_student_still_sees_the_numbers_in_the_api_and_the_pack(self):
+        i = self.approved()
+        applicant = self.call("get", f"applications/{i}").json()["payload"]["applicant"]
+        self.assertEqual((applicant["cnic"], applicant["mobile"]), (CNIC, MOBILE))
+        self.assertEqual(self.call("get", f"applications/{i}").json()["missing_fields"], [])
+        self.assertEqual(json.loads(self.call("get", f"applications/{i}/datapack?format=json").content)["applicant"]["mobile"], MOBILE)
+        self.assertIn("35202-1234567-1", pdf_text(self.call("get", f"applications/{i}/datapack").content))
+
+    def test_a_changed_mobile_after_approval_is_still_noticed(self):
+        i = self.approved()
+        u = User.objects.get(pk=self.u.pk)
+        u.mobile_enc = "03111111111"
+        u.save()
+        r = self.call("get", f"applications/{i}/datapack?format=json")
+        self.assertEqual((r.status_code, r.json()["code"]), (409, "payload_stale"))
+
+    def test_the_hashes_are_keyed_not_plain(self):
+        import hashlib
+        h = strip(self.call("post", "applications", {"program_id": self.prog.id}).json()["payload"])["identity_hashes"]
+        self.assertNotEqual(h["cnic"], hashlib.sha256(CNIC.encode()).hexdigest())
+        self.assertNotEqual(h["cnic"], User.objects.get(pk=self.u.pk).cnic_hash)  # not equal to the lookup hash on the user either
+
+    # ---- migration 0002 ----
+
+    def migration(self):
+        import importlib
+        return importlib.import_module("applications.migrations.0002_strip_identifiers_from_payload")
+
+    def legacy_application(self):
+        i = self.approved()
+        a = Application.objects.get(pk=i)
+        legacy = full(a)  # the old shape: plain numbers inside the stored payload
+        Application.objects.filter(pk=i).update(payload=legacy)
+        return i
+
+    def test_old_rows_lose_the_numbers_and_stay_valid_and_not_stale(self):
+        from django.apps import apps
+        i = self.legacy_application()
+        self.assertIn(CNIC, str(Application.objects.get(pk=i).payload))
+        self.migration().forwards(apps, None)
+        self.assertNotIn(CNIC, str(Application.objects.get(pk=i).payload))
+        self.assertNotIn(MOBILE, str(Application.objects.get(pk=i).payload))
+        self.assertEqual(self.call("get", f"applications/{i}/datapack?format=json").status_code, 200)  # not stale
+        self.migration().forwards(apps, None)  # running it again changes nothing
+        self.assertEqual(self.call("get", f"applications/{i}/datapack?format=json").status_code, 200)
+
+    def test_reverse_copies_the_numbers_back_from_the_current_user_record(self):
+        from django.apps import apps
+        i = self.approved()
+        self.migration().backwards(apps, None)
+        p = Application.objects.get(pk=i).payload
+        self.assertEqual((p["applicant"]["cnic"], p["applicant"]["mobile"]), (CNIC, MOBILE))
+        self.assertNotIn("identity_hashes", p)
