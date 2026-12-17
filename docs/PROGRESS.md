@@ -48,7 +48,7 @@ The code is a Django app in the GitHub repo `ahmedriaz0/Admission-copilot` (bran
 
 - **No real identity check.** There is no NADRA connection. Students are labelled "unverified" unless staff review their results.
 - **No real university data yet.** The catalog needs real, sourced entries.
-- **Chances stay off** until real merits for 15 or more programs, with at least 3 years each, are imported and the model is trained.
+- **Chances stay off** until enough real merits are imported (about 30 programs with 3 years, or 15 programs with 4 years, including 10 with the latest year) and the model is trained.
 - **The chatbot only looks things up.** It does not use an AI provider.
 - **No automatic submission** to any university. This is by design.
 - **A guardian's CNIC is only checked for format.** It is not verified.

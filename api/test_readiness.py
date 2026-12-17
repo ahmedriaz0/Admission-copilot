@@ -59,13 +59,24 @@ class ReadinessTests(TestCase):
         self.assertEqual(self.states()["merit_depth"], "missing")
 
     @override_settings(DEMO_MODE=False)
-    def test_merit_depth_needs_fifteen_programs_with_three_open_years(self):
-        for i in range(14):
-            real_program(f"P{i}")
-        real_program("short", years=(2024, 2025))
-        self.assertEqual(self.states()["merit_depth"], "missing")
-        real_program("P14")
+    def test_merit_depth_follows_the_real_training_rule(self):
+        """30 past forecasts (a program with N years gives N-2), 10 programs with the latest year, and 3 years in all."""
+        for i in range(15):
+            real_program(f"A{i}", years=(2023, 2024, 2025))  # 15 programs x 3 years = only 15 forecasts
+        s = {r["code"]: r for r in readiness.full_report()}["merit_depth"]
+        self.assertEqual(s["state"], "missing")
+        self.assertIn("15 of 30 past forecasts", s["detail"])
+        for i in range(15):
+            Merit.objects.create(program=Program.objects.get(name=f"A{i}"), year=2022, closing_merit=70, source_url=SRC, last_verified_date="2026-01-01")
+        self.assertEqual(self.states()["merit_depth"], "ok")  # 15 programs x 4 years = 30 forecasts
+
+    @override_settings(DEMO_MODE=False)
+    def test_thirty_programs_with_three_years_is_enough_and_losing_a_year_breaks_it(self):
+        for i in range(30):
+            real_program(f"B{i}", years=(2023, 2024, 2025))
         self.assertEqual(self.states()["merit_depth"], "ok")
+        Merit.objects.filter(year=2025).delete()  # nobody has the latest year any more: the latest year is now 2024
+        self.assertEqual(self.states()["merit_depth"], "missing")  # only 2 years left
 
     @override_settings(DEMO_MODE=False)
     def test_only_a_real_usable_fit_counts_as_a_chance_model(self):

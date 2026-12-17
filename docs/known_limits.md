@@ -48,7 +48,7 @@ Revisit per-program or per-group error once real data exists.
 imagined applicants placed around each program's actual closing merit, and says so. Any figure you quote must carry that wording.
 
 **It is off until real data exists.** With no real, calibrated model trained, the chances and recommendations endpoints
-return 503. It needs 3+ years of open-merit closing merits for at least 15 programs (30 past forecasts and 10 test programs at minimum). Open merit only; quota merits are ignored.
+return 503. It needs open-merit closing merits for 3+ years and at least 30 past forecasts (a program with N years gives N-2, so about 30 programs x 3 years or 15 programs x 4 years) plus 10 programs that have the latest year. Open merit only; quota merits are ignored.
 
 **Merits change.** Programs whose newest merit is older than two years get no chance.
 

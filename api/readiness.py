@@ -106,18 +106,25 @@ def catalog_checks(demo=False):
 
 def _catalog_checks(demo):
     """demo=True also counts the placeholder rows and the synthetic chance model, because that is what a demo run shows."""
+    from catalog import chance
     from catalog.models import ChanceModelFit, Merit, Program, University
     skip = {} if demo else {"is_demo": False}
     unis = University.objects.filter(**skip).count()
     progs = Program.objects.filter(**{"university__" + k: v for k, v in skip.items()}).count()
     merits = Merit.objects.filter(**{"program__university__" + k: v for k, v in skip.items()}).count()
-    years = {}
-    for pid, y in Merit.objects.filter(category="open", **{"program__university__" + k: v for k, v in skip.items()}).values_list("program_id", "year"):
-        years.setdefault(pid, set()).add(y)
-    deep = sum(len(v) >= 3 for v in years.values())
+    series = {}  # the same series train_chance_model uses: open merits per program and year
+    for pid, y, m in Merit.objects.filter(category="open", **{"program__university__" + k: v for k, v in skip.items()}).values_list("program_id", "year", "closing_merit"):
+        series.setdefault(pid, {})[y] = float(m)
+    yrs = sorted({y for by_year in series.values() for y in by_year})
+    train = len(chance.forecast_rows(series, max_target=yrs[-2])) if len(yrs) >= 2 else 0  # a program with N years gives N-2 of these
+    test = sum(r["target"] == yrs[-1] for r in chance.forecast_rows(series)) if yrs else 0
+    need_train, need_test = settings.CHANCE_MIN_TRAIN_FORECASTS, settings.CHANCE_MIN_HOLDOUT_PROGRAMS
+    depth_ok = len(yrs) >= 3 and train >= need_train and test >= need_test
     out = [_c("catalog", OK if unis and progs else MISSING, f"{unis} universities, {progs} programs, {merits} merits ({'demo rows included' if demo else 'real, non-demo'})" if unis and progs
               else "no universities and programs yet: run seed_demo" if demo else "no real universities and programs imported yet (see catalog/csv_templates/GUIDE.md)", True),
-           _c("merit_depth", OK if deep >= 15 else MISSING, f"{deep} program(s) with 3+ years of open merit; 15 are needed to train the chance model")]
+           _c("merit_depth", OK if depth_ok else MISSING,
+               f"{train} of {need_train} past forecasts, {test} of {need_test} test programs, {len(yrs)} of 3 merit years "
+               "(a program with N years gives N-2 forecasts: about 30 programs x 3 years or 15 programs x 4 years)")]
     fit = ChanceModelFit.objects.filter(usable=True, **({} if demo else {"data_source": "real"})).first()
     out.append(_c("chance_model", OK if fit else MISSING, ("a chance model is trained (synthetic data is allowed in demo mode)" if demo else "a real chance model is trained") if fit else ("no chance model yet: run train_chance_model --synthetic" if demo else "no real chance model yet: chances and recommendations return 503"), True))
     return out
