@@ -99,6 +99,8 @@ async function upload(path, file) {
 }
 const errBox = r => r.data ? `<div class="err" role="alert"><b>${esc(r.data.message)}</b>${r.data.fields ? "<br>" + Object.values(r.data.fields).flat().map(esc).join("<br>") : ""}</div>` : `<div class="err" role="alert">Something went wrong.</div>`;
 const showErr = html => { $("#msg").innerHTML = html; };
+// This platform serves the University of the Punjab only (the API already filters to it), so the "choose universities" step is skipped.
+async function toPU() { const r = await api("GET", "universities", null, {fields: S.eligible.join(",")}); S.unis = (r.data || []).map(u => u.id); go(7); }
 const go = n => { S.step = n; save(); render(); window.scrollTo(0, 0); };
 const pct = v => v == null ? "–" : v + "%";
 const catPill = c => c ? `<span class="pill ${c}">${CATS[c]}</span>` : "";
@@ -171,7 +173,7 @@ ${!list.length ? `<div class="card"><b>${(CFG.not_ready || []).includes("catalog
   const tests = [...new Set(S.progs.map(p => p.required_test).filter(Boolean))];
   const have = Object.fromEntries((S.me?.entry_tests || []).map(t => [t.test_name, t]));
   return `<h1>Entry tests</h1><p class="lead">${tests.length ? "Your chosen programs use these tests. Enter a score if you have one. Without it we show an estimate and label it clearly." : "None of your chosen programs needs an entry test."}</p>
-<div class="card">${tests.map(t => `<div class="row" data-test="${esc(t)}" style="align-items:end"><div><label>Test</label><b>${esc(t)}</b></div><div><label>Year</label><input type="number" class="ty" value="${have[t]?.year || 2026}"></div><div><label>Score</label><input type="number" class="ts" value="${have[t]?.score ?? ""}" min="0" step="any"></div><div><label>Out of</label><input type="number" class="tt" value="${have[t]?.total ?? 100}" min="1"></div></div>`).join("") || "<p>Nothing to enter.</p>"}<div id="msg"></div></div>${nav(6, "Continue", "tests")}`;
+<div class="card">${tests.map(t => `<div class="row" data-test="${esc(t)}" style="align-items:end"><div><label>Test</label><b>${esc(t)}</b></div><div><label>Year</label><input type="number" class="ty" value="${have[t]?.year || 2026}"></div><div><label>Score</label><input type="number" class="ts" value="${have[t]?.score ?? ""}" min="0" step="any"></div><div><label>Out of</label><input type="number" class="tt" value="${have[t]?.total ?? 100}" min="1"></div></div>`).join("") || "<p>Nothing to enter.</p>"}<div id="msg"></div></div>${nav(5, "Continue", "tests")}`;
 },
 
 8: async () => {
@@ -273,7 +275,7 @@ const syncChips = () => {};
 const sel = () => [...document.querySelectorAll("#fieldchips .chip.on")].map(c => c.dataset.k);
 const busy = (b, on) => { if (b) { b.disabled = on; } };
 const actions = {
-  go: b => go(+b.dataset.n), go6: () => go(6), go9: () => go(9), go10: () => go(10),
+  go: b => go(+b.dataset.n), go6: () => toPU(), go9: () => go(9), go10: () => go(10),
   async consent(b) {
     if (!$("#consent").checked) return showErr(`<div class="err" role="alert">You need to tick the consent box to continue.</div>`);
     const body = {policy_version: "1", granted: true};
@@ -350,7 +352,7 @@ const actions = {
     const hidden = r.data.hidden_fields.map(h => `<li><b>${esc(FIELDS[h.field] || h.field)}</b>: ${esc(h.reason)}</li>`).join("");
     if (!S.eligible.length) return showErr(`<div class="err">None of those fields is open to your group.<ul>${hidden}</ul>Try other fields.</div>`);
     if (hidden) { $("#msg").innerHTML = `<div class="note">Hidden for you:<ul>${hidden}</ul></div>`; $("#next").textContent = "Continue anyway"; $("#next").dataset.act = "go6"; return; }
-    go(6);
+    toPU();
   },
   unis() {
     const ids = [...document.querySelectorAll(".uni:checked")].map(c => +c.value);
