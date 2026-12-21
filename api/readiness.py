@@ -108,7 +108,8 @@ def _catalog_checks(demo):
     """demo=True also counts the placeholder rows and the synthetic chance model, because that is what a demo run shows."""
     from catalog import chance
     from catalog.models import ChanceModelFit, Merit, Program, University
-    skip = {} if demo else {"is_demo": False}
+    from django.conf import settings
+    skip = {"name": settings.PLATFORM_UNIVERSITY, **({} if demo else {"is_demo": False})}  # PU only
     unis = University.objects.filter(**skip).count()
     progs = Program.objects.filter(**{"university__" + k: v for k, v in skip.items()}).count()
     merits = Merit.objects.filter(**{"program__university__" + k: v for k, v in skip.items()}).count()

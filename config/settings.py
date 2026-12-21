@@ -72,6 +72,9 @@ RATE_LIMITS = {
 CHATBOT_BACKEND = os.environ.get("CHATBOT_BACKEND", "retrieval")
 CHATBOT_LLM_PROVIDER = os.environ.get("CHATBOT_LLM_PROVIDER", "")
 CHATBOT_MAX_QUESTION = 1000
+
+# This platform serves one university. Rows of any other university stay in the database but never reach students, the API or the chatbot.
+PLATFORM_UNIVERSITY = "University of the Punjab"
 CHATBOT_MAX_FACTS = 8
 
 # Uploaded result cards: private folder (never under static/media), encrypted, size-limited.

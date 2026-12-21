@@ -60,7 +60,7 @@ class ContractSyncTests(TestCase):
         self.assertIn("recover_share_percent", plan_props)
 
 
-@override_settings(DEMO_MODE=False, CHATBOT_BACKEND="retrieval")
+@override_settings(DEMO_MODE=False, CHATBOT_BACKEND="retrieval", PLATFORM_UNIVERSITY="Fiction University")
 class ChatbotContractTests(TestCase):
     """The chatbot's 200, 422, 429 and 503 responses are in the spec and the live responses validate against it."""
 

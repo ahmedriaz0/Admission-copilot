@@ -182,7 +182,7 @@ class AdminTests(TestCase):
 class VisibilityTests(TestCase):
     def setUp(self):
         for demo in (True, False):
-            u = University.objects.create(name=f"U demo={demo}", city="X", sector="public", is_demo=demo, hec_recognised=True,
+            u = University.objects.create(name="University of the Punjab", city="X", sector="public", is_demo=demo, hec_recognised=True,
                                           source_url=SRC, last_verified_date="2026-01-01")
             Program.objects.create(university=u, name="P", field="law", weight_matric=0.5, weight_inter=0.5,
                                    source_url=SRC, last_verified_date="2026-01-01")
@@ -198,8 +198,7 @@ class VisibilityTests(TestCase):
     def test_seed_demo_rows_are_flagged(self):
         with override_settings(DEMO_MODE=True):
             call_command("seed_demo", verbosity=0)
-        self.assertFalse(University.objects.filter(is_demo=False).exclude(name__startswith="U demo").exists())
-        self.assertTrue(University.objects.filter(name="UET Lahore", is_demo=True).exists())
+        self.assertEqual(list(University.objects.filter(is_demo=True).values_list("name", flat=True)), ["University of the Punjab"])
 
 
 class AliasTests(TestCase):

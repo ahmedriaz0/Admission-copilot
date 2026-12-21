@@ -39,7 +39,7 @@ class DataPackTests(TestCase):
             BoardResult.objects.create(profile=self.prof, level=lvl, board="BISE Fiction", roll_number=roll, year=yr, marks_obtained=got,
                                        marks_total=tot, exam_group="ICS", source="gazette" if lvl == "matric_10" else "self_reported",
                                        status="verified" if lvl == "matric_10" else "pending_verification")
-        uni = University.objects.create(name="Fiction University", city="Lahore", sector="public", hec_recognised=True, source_url=SRC,
+        uni = University.objects.create(name="University of the Punjab", city="Lahore", sector="public", hec_recognised=True, source_url=SRC,
                                         last_verified_date=date(2026, 3, 1))
         self.prog = Program.objects.create(university=uni, name="BS Fiction", field="computing_it", weight_matric=0.4, weight_inter=0.6,
                                            fee_per_semester=45000, deadline=date.today() + timedelta(days=60), source_url=SRC + "/fees",

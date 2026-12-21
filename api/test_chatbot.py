@@ -25,7 +25,7 @@ def prog(u, name="BS Computer Science", **kw):
     return Program.objects.create(university=u, name=name, **d)
 
 
-@override_settings(DEMO_MODE=False, RATE_LIMIT_ENABLED=False, CHATBOT_BACKEND="retrieval")
+@override_settings(DEMO_MODE=False, RATE_LIMIT_ENABLED=False, CHATBOT_BACKEND="retrieval", PLATFORM_UNIVERSITY="Fiction University")
 class ChatTests(TestCase):
     def setUp(self):
         self.u = uni()
@@ -65,20 +65,21 @@ class ChatTests(TestCase):
 
     def test_aliases_let_students_use_short_names(self):
         prog(uni("Other Fiction Institute", url="https://other.edu.pk/about"), source_url="https://other.edu.pk/fees", fee_per_semester=60000)
-        self.assertIn("PKR 60,000", self.ask("fee of computer science at FU").json()["answer"])  # alias unknown: both universities answer
+        self.assertNotIn("PKR 60,000", self.ask("fee of computer science at FU").json()["answer"])  # another university is never answered
         University.objects.filter(pk=self.u.pk).update(aliases=["FU"])
         b = self.ask("fee of computer science at FU").json()
         self.assertIn("PKR 45,000", b["answer"])
         self.assertNotIn("PKR 60,000", b["answer"])
         self.assertTrue(self.ask("does fu have a hostel?").json()["answer"].startswith("Fiction University"))
 
-    def test_shared_alias_answers_for_each_university_with_its_own_citation(self):
+    def test_a_shared_alias_still_answers_only_for_the_platform_university(self):
         u2 = uni("Other Fiction Institute", url="https://other.edu.pk/about")
         prog(u2, source_url="https://other.edu.pk/fees", fee_per_semester=60000)
         University.objects.all().update(aliases=["FU"])
         b = self.ask("fee per semester of computer science at FU").json()
-        self.assertEqual({s["url"] for s in b["sources"]}, {URL, "https://other.edu.pk/fees"})
-        self.assertIn("PKR 60,000", b["answer"])
+        self.assertEqual({s["url"] for s in b["sources"]} & {"https://other.edu.pk/fees", "https://other.edu.pk/about"}, set())
+        self.assertIn("PKR 45,000", b["answer"])
+        self.assertNotIn("PKR 60,000", b["answer"])
 
     def test_university_question(self):
         b = self.ask("Does Fiction University have a hostel?").json()

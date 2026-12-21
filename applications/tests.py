@@ -31,7 +31,7 @@ class SchemaTests(TestCase):
             validate_application_payload(sample("invalid_bad_cnic.json"))
 
     def test_approved_application_requires_valid_payload(self):
-        u = University.objects.create(name="PU", city="Lahore", sector="public", source_url="https://pu.edu.pk", last_verified_date="2026-07-01")
+        u = University.objects.create(name="University of the Punjab", city="Lahore", sector="public", source_url="https://pu.edu.pk", last_verified_date="2026-07-01")
         p = Program.objects.create(university=u, name="BS CS", field="computing_it", weight_matric=0.1, weight_inter=0.9,
                                    source_url="https://pu.edu.pk", last_verified_date="2026-07-01")
         prof = Profile.objects.create(user=User.objects.create(username="s"))

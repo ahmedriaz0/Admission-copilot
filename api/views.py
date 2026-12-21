@@ -747,7 +747,8 @@ def withdraw_application(request, pk):
 
 @endpoint("GET")
 def applications_list(request):
-    return [_app_json(a) for a in request.profile.applications.select_related("program__university").order_by("-id")]
+    return [_app_json(a) for a in request.profile.applications.filter(program__university__name=settings.PLATFORM_UNIVERSITY)
+            .select_related("program__university").order_by("-id")]
 
 
 # ---- step 11 -------------------------------------------------------------------------------

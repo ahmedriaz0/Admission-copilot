@@ -27,7 +27,7 @@ def settings_error(chance, fit_w):
 
 
 def make_catalog(extra=0):
-    u = University.objects.create(name="Fiction U", city="X", sector="public", hec_recognised=True, source_url=SRC, last_verified_date=date(2026, 1, 1))
+    u = University.objects.create(name="University of the Punjab", city="X", sector="public", hec_recognised=True, source_url=SRC, last_verified_date=date(2026, 1, 1))
     progs = {}
     more = [(f"BS Extra {i}", ("law", "agriculture")[i % 2], 60.0 + 3 * i) for i in range(extra)]
     for name, field, merit in (("BS Hard Dream", "law", 95.0), ("BS Easy Other", "agriculture", 50.0), ("BS Easy Same", "law", 55.0), *more):

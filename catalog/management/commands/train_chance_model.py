@@ -9,9 +9,9 @@ from catalog.models import ChanceModelFit, Merit
 
 
 def real_series():
-    """Open-category closing merits of real (non-demo) programs."""
+    """Open-category closing merits of real (non-demo) programs of the platform university."""
     series = {}
-    qs = Merit.objects.filter(category="open", program__university__is_demo=False)
+    qs = Merit.objects.filter(category="open", program__university__is_demo=False, program__university__name=settings.PLATFORM_UNIVERSITY)
     for pid, year, m in qs.values_list("program_id", "year", "closing_merit"):
         series.setdefault(pid, {})[year] = float(m)
     return series

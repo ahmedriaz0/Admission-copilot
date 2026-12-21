@@ -134,14 +134,42 @@ class FlowTests(TestCase):
             self.assertEqual((s, body["code"]), (503, "chance_model_unavailable"), path)
         self.assertEqual(self.call("get", "report", token=tok)[0], 200)
 
+    def test_rows_of_another_university_never_reach_the_student(self):
+        """Old rows of any other university stay in the database but are filtered out of every list, recommendation and answer."""
+        from datetime import date
+
+        from catalog.models import Merit, Program, University
+        other = University.objects.create(name="Fiction Other Institute", city="Lahore", sector="public", hec_recognised=True, is_demo=True,
+                                          source_url="https://pu.edu.pk", last_verified_date=date(2026, 12, 1))
+        op = Program.objects.create(university=other, name="BS Fiction Computing", field="computing_it", required_groups=["ICS"],
+                                    weight_matric=0.1, weight_inter=0.9, fee_per_semester=11111, source_url="https://pu.edu.pk",
+                                    last_verified_date=date(2026, 12, 1))
+        for y, m in ((2023, 60.0), (2024, 61.0), (2025, 62.0)):
+            Merit.objects.create(program=op, year=y, category="open", closing_merit=m, source_url="https://pu.edu.pk", last_verified_date=date(2026, 12, 1))
+        tok = self.login()
+        self.fetch(tok)
+        self.call("put", "profile/interests", {"fields": ["computing_it"]}, tok)
+        _, unis = self.call("get", "universities", token=tok, fields="computing_it")
+        self.assertEqual([u["name"] for u in unis], ["University of the Punjab"])
+        _, progs = self.call("get", "programs/explore", token=tok, university_ids=f"{other.id},{unis[0]['id']}", fields="computing_it")
+        self.assertTrue(progs and all(p["university"] == "University of the Punjab" for p in progs))
+        s, recs = self.call("get", "recommendations", token=tok)
+        self.assertEqual(s, 200)
+        self.assertNotIn("Fiction Other", str(recs))
+        s, body = self.call("post", "applications", {"program_id": op.id}, tok)
+        self.assertEqual((s, body["code"]), (404, "not_found"))
+        s, ans = self.call("post", "chatbot/query", {"question": "What is the fee per semester for BS Fiction Computing at Fiction Other Institute?"}, tok)
+        self.assertNotIn("11,111", str(ans))
+        self.assertNotIn("Fiction Other", str(ans.get("sources")))
+
     def test_non_hec_university_is_never_recommended(self):
         from catalog.models import University
-        University.objects.filter(name="COMSATS University Lahore").update(hec_recognised=False)
+        University.objects.filter(name="University of the Punjab").update(hec_recognised=False)
         tok = self.login()
         self.fetch(tok)
         self.call("put", "profile/interests", {"fields": ["computing_it"]}, tok)
         _, recs = self.call("get", "recommendations", token=tok)
-        self.assertNotIn("COMSATS", str(recs))
+        self.assertNotIn("University of the Punjab", str(recs))
         _, unis = self.call("get", "universities", token=tok, fields="computing_it")
         _, progs = self.call("get", "programs/explore", token=tok, university_ids=",".join(str(u["id"]) for u in unis), fields="computing_it")
         self.assertTrue(any("not HEC-recognised" in (p["warning"] or "") for p in progs))
@@ -166,8 +194,8 @@ class FlowTests(TestCase):
         self.call("post", "results/fetch", {"exams": [
             {"level": "matric_10", "board": "BISE Lahore", "roll_number": 223344, "year": 2024},
             {"level": "inter_1", "board": "BISE Lahore", "roll_number": 334455, "year": 2025}]}, tok)
-        s, i = self.call("put", "profile/interests", {"fields": ["medical_allied", "computing_it"]}, tok)
-        self.assertEqual(i["eligible_fields"], ["medical_allied"])
+        s, i = self.call("put", "profile/interests", {"fields": ["natural_sciences", "computing_it"]}, tok)
+        self.assertEqual(i["eligible_fields"], ["natural_sciences"])
         self.assertIn("Pre-Medical", i["hidden_fields"][0]["reason"])
         _, me = self.call("get", "me", token=tok)
         self.assertTrue(me["percentages"]["provisional"])

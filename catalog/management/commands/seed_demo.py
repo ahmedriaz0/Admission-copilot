@@ -12,32 +12,25 @@ from catalog.models import Merit, Program, University
 
 VERIFIED = date(2026, 12, 1)
 
+# The platform serves the University of the Punjab only (settings.PLATFORM_UNIVERSITY), so the demo has one university.
+# Every row below is a labelled demo placeholder: names, merits, fees and deadlines are NOT PU's official figures.
 # name, city, sector, hostel, url
 UNIS = [
     ("University of the Punjab", "Lahore", "public", True, "https://pu.edu.pk"),
-    ("UET Lahore", "Lahore", "public", True, "https://uet.edu.pk"),
-    ("King Edward Medical University", "Lahore", "public", True, "https://kemu.edu.pk"),
-    ("Government College University", "Lahore", "public", True, "https://gcu.edu.pk"),
-    ("COMSATS University Lahore", "Lahore", "public", False, "https://lahore.comsats.edu.pk"),
-    ("FAST-NUCES Lahore", "Lahore", "private", False, "https://lhr.nu.edu.pk"),
-    ("Demo Institute of Technology", "Lahore", "private", False, "https://example.edu.pk"),
 ]
 
 # uni index, name, field, body, status, groups, (w_matric, w_inter, w_test), test, seats, fees(adm, sem, hostel), deadline, merits 2023-25
+D = date(2027, 1, 31)
 PROGRAMS = [
-    (0, "BS Computer Science", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .50, .40), "NAT", 120, (20000, 45000, 8000), date(2027, 1, 31), (82.5, 84.0, 85.6)),
-    (0, "BS Information Technology", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .90, 0), "", 150, (20000, 40000, 8000), date(2027, 1, 31), (76.0, 77.5, 78.4)),
-    (0, "BS Physics", "natural_sciences", "", "not_required", ["Pre-Engineering", "Pre-Medical", "ICS"], (.10, .90, 0), "", 80, (18000, 30000, 8000), date(2027, 1, 31), (68.0, 69.0, 69.5)),
-    (1, "BSc Electrical Engineering", "engineering", "PEC", "accredited", ["Pre-Engineering"], (.17, .50, .33), "ECAT", 200, (25000, 60000, 9000), date(2027, 2, 15), (80.5, 82.0, 83.2)),
-    (1, "BS Computer Science", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.17, .50, .33), "ECAT", 100, (25000, 62000, 9000), date(2027, 2, 15), (84.5, 86.0, 87.1)),
-    (2, "MBBS", "medical_allied", "PMDC", "accredited", ["Pre-Medical"], (.10, .40, .50), "MDCAT", 250, (30000, 70000, 9000), date(2027, 2, 28), (92.1, 93.4, 94.0)),
-    (3, "BS Computer Science", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .90, 0), "", 120, (15000, 32000, 7000), date(2027, 1, 20), (70.0, 72.0, 73.0)),
-    (3, "BS Business Administration", "business_commerce", "", "not_required", [], (.10, .90, 0), "", 150, (15000, 30000, 7000), date(2027, 1, 20), (65.0, 66.0, 67.0)),
-    (4, "BS Software Engineering", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .90, 0), "", 100, (22000, 55000, 0), date(2027, 1, 25), (72.0, 73.5, 75.0)),
-    (4, "BS Computer Science", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .90, 0), "", 120, (22000, 55000, 0), date(2027, 1, 25), (74.0, 76.0, 77.0)),
-    (5, "BS Computer Science", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .40, .50), "NU-Test", 150, (40000, 150000, 0), date(2027, 2, 5), (80.0, 82.0, 84.0)),
-    (5, "BS Data Science", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .40, .50), "NU-Test", 80, (40000, 150000, 0), date(2027, 2, 5), (79.0, 81.0, 82.5)),
-    (6, "BS Engineering Technology", "engineering", "PEC", "not_accredited", ["Pre-Engineering"], (.10, .90, 0), "", 60, (20000, 50000, 0), date(2027, 1, 30), (60.0, 61.0, 62.0)),
+    (0, "BS Computer Science", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .50, .40), "NAT", 120, (20000, 45000, 8000), D, (82.5, 84.0, 85.6)),
+    (0, "BS Information Technology", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .90, 0), "", 150, (20000, 40000, 8000), D, (76.0, 77.2, 78.4)),
+    (0, "BS Software Engineering", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .90, 0), "", 100, (22000, 42000, 8000), D, (73.0, 74.1, 75.0)),
+    (0, "BS Data Science", "computing_it", "NCEAC", "accredited", ["ICS", "Pre-Engineering"], (.10, .40, .50), "NAT", 80, (22000, 46000, 8000), D, (79.0, 80.8, 82.5)),
+    (0, "BS Physics", "natural_sciences", "", "not_required", ["Pre-Engineering", "Pre-Medical", "ICS"], (.10, .90, 0), "", 80, (18000, 30000, 8000), D, (68.0, 69.0, 70.2)),
+    (0, "BS Chemistry", "natural_sciences", "", "not_required", ["Pre-Engineering", "Pre-Medical"], (.10, .90, 0), "", 80, (18000, 30000, 8000), D, (66.0, 67.5, 68.4)),
+    (0, "BS Mathematics", "natural_sciences", "", "not_required", ["Pre-Engineering", "ICS"], (.10, .90, 0), "", 80, (18000, 30000, 8000), D, (64.0, 65.0, 66.0)),
+    (0, "BS Business Administration", "business_commerce", "", "not_required", [], (.10, .90, 0), "", 150, (20000, 36000, 8000), D, (70.0, 71.0, 72.0)),
+    (0, "BS Economics", "social_sciences", "", "not_required", [], (.10, .90, 0), "", 100, (18000, 30000, 8000), D, (62.0, 63.5, 64.0)),
 ]
 
 # (roll, name, marks, board, group, class, year)

@@ -65,7 +65,8 @@ def _pkr(n):
 
 
 def universities():
-    qs = University.objects.all() if settings.DEMO_MODE else University.objects.filter(is_demo=False)
+    qs = University.objects.filter(name=settings.PLATFORM_UNIVERSITY)
+    qs = qs if settings.DEMO_MODE else qs.filter(is_demo=False)
     return [u for u in qs if _ok(u)]
 
 

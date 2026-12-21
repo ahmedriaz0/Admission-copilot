@@ -82,10 +82,10 @@ class University(Sourced):
 
 
 class VisibleProgramManager(models.Manager):
-    """Programs a student may see: demo rows only appear in DEMO_MODE."""
+    """Programs a student may see: PU only, and demo rows only in DEMO_MODE."""
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        qs = super().get_queryset().filter(university__name=settings.PLATFORM_UNIVERSITY)
         return qs if settings.DEMO_MODE else qs.filter(university__is_demo=False)
 
 

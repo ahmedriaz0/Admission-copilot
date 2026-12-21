@@ -49,7 +49,7 @@ class UserFlowTests(TestCase):
         t.save()
 
         # 8-10: catalog, shortlist, reminder, approved application, audit trail
-        uni = University.objects.create(name="PU", city="Lahore", sector="public", hec_recognised=True,
+        uni = University.objects.create(name="University of the Punjab", city="Lahore", sector="public", hec_recognised=True,
                                         source_url="https://pu.edu.pk", last_verified_date="2026-07-01")
         prog = Program.objects.create(university=uni, name="BS CS", field="computing_it", required_groups=["ICS"],
                                       weight_matric=0.1, weight_inter=0.5, weight_test=0.4, required_test="NAT",

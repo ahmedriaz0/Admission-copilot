@@ -21,7 +21,7 @@ def fit(sigma=2.0):
 
 
 def program(w=(0.2, 0.8, 0.0), merit=80.0):
-    u, _ = University.objects.get_or_create(name="Fiction U", defaults=dict(city="X", sector="public", hec_recognised=True, source_url=SRC,
+    u, _ = University.objects.get_or_create(name="University of the Punjab", defaults=dict(city="X", sector="public", hec_recognised=True, source_url=SRC,
                                                                           last_verified_date="2026-01-01"))
     p = Program.objects.create(university=u, name=f"BS Fiction {Program.objects.count()}", field="law", weight_matric=w[0], weight_inter=w[1], weight_test=w[2],
                                source_url=SRC, last_verified_date="2026-01-01")

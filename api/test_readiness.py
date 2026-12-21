@@ -21,7 +21,7 @@ REAL = dict(DEMO_MODE=False, SMS_BACKEND="twilio", IDENTITY_BACKEND="none", ALLO
 
 
 def real_program(name="P", years=(2023, 2024, 2025), demo=False):
-    u, _ = University.objects.get_or_create(name=f"U demo={demo}", is_demo=demo, defaults=dict(
+    u, _ = University.objects.get_or_create(name="University of the Punjab", is_demo=demo, defaults=dict(
         city="X", sector="public", hec_recognised=True, source_url=SRC, last_verified_date="2026-01-01"))
     p = Program.objects.create(university=u, name=name, field="law", weight_matric=0.5, weight_inter=0.5, source_url=SRC, last_verified_date="2026-01-01")
     for y in years:

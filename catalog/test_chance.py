@@ -21,7 +21,7 @@ def make_fit(source="real", sigma=2.0, beta=0.5, usable=True):
 
 
 def make_program(merits, uni_demo=False, name="BS Fiction"):
-    u, _ = University.objects.get_or_create(name=f"Fiction Uni demo={uni_demo}", is_demo=uni_demo, defaults=dict(
+    u, _ = University.objects.get_or_create(name="University of the Punjab", is_demo=uni_demo, defaults=dict(
         city="X", sector="public", hec_recognised=True, source_url=SRC, last_verified_date="2026-01-01"))
     p = Program.objects.create(university=u, name=name, field="law", weight_matric=0.5, weight_inter=0.5, source_url=SRC,
                                last_verified_date="2026-01-01")
