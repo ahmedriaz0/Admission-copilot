@@ -216,7 +216,7 @@ ${recs.map(r => `<div class="card ${S.shortlist.includes(r.program_id) ? "sel" :
 <div><b>#${r.rank} ${esc(r.program)}</b> ${catPill(r.category)} ${balanced.has(r.program_id) ? `<span class="pill gray">in your balanced list</span>` : ""}<br><span class="hint">${esc(r.university)}</span></div>
 <div class="actions" style="margin:0"><label class="check" style="margin:0"><input type="checkbox" class="short" value="${r.program_id}" ${S.shortlist.includes(r.program_id) ? "checked" : ""}> Shortlist</label><button class="primary" data-act="apply" data-id="${r.program_id}">Apply</button></div></div><div style="margin-top:6px">${esc(r.reason)}</div></div>`).join("") || `<div class="card">No eligible programs yet.</div>`}
 ${(S.chances || []).some(c => ["reach", "unlikely"].includes(c.category)) ? `<h2>If your first choice is out of reach</h2><div class="grid2">${S.chances.filter(c => ["reach", "unlikely"].includes(c.category)).map(c => `<div class="card"><b>${esc(c.program)}</b> ${catPill(c.category)}<br><span class="hint">${esc(c.university)}</span><div class="actions"><button class="ghost" data-act="alts" data-id="${c.program_id}">Show other paths</button></div></div>`).join("")}</div>` : ""}
-${apps.length ? `<h2>Your applications</h2><div class="card"><table><tbody>${apps.map(a => `<tr><td>${esc(a.program)}<br><span class="hint">${esc(a.university)}</span></td><td><span class="pill ${a.status === "approved" ? "likely" : "gray"}">${esc(a.status.replace("_", " "))}</span></td><td>${a.status === "approved" ? `<button class="link" data-act="pack" data-id="${a.id}" data-fmt="pdf">Data pack (PDF)</button> <button class="link" data-act="pack" data-id="${a.id}" data-fmt="json">JSON</button> ` : ""}${a.status === "withdrawn" || a.status === "submitted" ? "" : `<button class="link" data-act="withdraw" data-id="${a.id}">Withdraw</button>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
+${apps.length ? `<h2>Your applications</h2><div class="card"><table><tbody>${apps.map(a => `<tr><td>${esc(a.program)}<br><span class="hint">${esc(a.university)}</span></td><td><span class="pill ${a.status === "approved" ? "likely" : "gray"}">${esc(a.mock_submission ? a.status_label : a.status.replace("_", " "))}</span></td><td>${a.status === "approved" ? `<button class="link" data-act="pack" data-id="${a.id}" data-fmt="pdf">Data pack (PDF)</button> <button class="link" data-act="pack" data-id="${a.id}" data-fmt="json">JSON</button> ` : ""}${CFG.demo && a.status === "approved" && !a.mock_submission ? `<button class="link" data-act="mock" data-id="${a.id}">Send to mock portal (demo)</button> ` : ""}${a.status === "withdrawn" || a.status === "submitted" ? "" : `<button class="link" data-act="withdraw" data-id="${a.id}">Withdraw</button>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
 <div class="card"><h2 style="margin-top:0">Deadline reminders</h2><label class="check"><input type="checkbox" id="rem-email" checked> Email me 7 days before each shortlisted deadline</label><label class="check"><input type="checkbox" id="rem-sms"> SMS me too</label><div id="msg"></div></div>
 ${nav(9, "Save shortlist and finish", "finish")}`;
 },
@@ -385,24 +385,36 @@ ${g.improvements?.length ? `<div class="tablewrap"><table><thead><tr><th>Subject
     if (!r.ok) return openDlg(`${errBox(r)}<div class="actions"><button class="ghost" data-act="close">Close</button></div>`);
     const a = r.data, p = a.payload, ap = p.applicant, ac = p.academics;
     S.pending = a; save();
+    // What the form needs: fields come from the student's records; only the missing items are asked.
+    const rq = (await api("GET", `applications/${a.id}/requirements`)).data || {fields: [], notice: ""};
+    const ask = rq.fields.filter(f => f.status === "missing"), bad = rq.fields.filter(f => f.status === "missing_from_records");
+    const itemsHtml = `<div class="note">${esc(rq.notice)}</div>` + (ask.length ? `<p><b>We still need:</b></p>` + ask.map(f => `<label>${esc(f.label)}<input class="item" data-k="${f.key}" type="text" ${f.kind === "email" ? 'inputmode="email" autocomplete="email"' : ""} maxlength="200"></label>`).join("") : "")
+      + (bad.length ? `<div class="err">Missing from your records: ${bad.map(f => esc(f.label)).join(", ")}. Complete your results or test scores first.</div>` : "");
     openDlg(`<h2 style="margin-top:0">Review your application</h2><p><b>${esc(a.program)}</b>, ${esc(a.university)}</p>
 <dl class="kv"><dt>Name</dt><dd>${esc(ap.full_name)}</dd><dt>Father's name</dt><dd>${esc(ap.father_name)}</dd><dt>CNIC</dt><dd>${esc(ap.cnic.slice(0, 5))}-*******-${esc(ap.cnic.slice(-1))}</dd><dt>Mobile</dt><dd>${esc(ap.mobile)}</dd>
 <dt>Matric</dt><dd>${ac.matric.marks_obtained}/${ac.matric.marks_total}</dd><dt>Intermediate</dt><dd>${ac.inter.marks_obtained}/${ac.inter.marks_total}</dd>${ac.entry_test ? `<dt>${esc(ac.entry_test.name)}</dt><dd>${ac.entry_test.score}/${ac.entry_test.total}</dd>` : ""}</dl>
-${a.missing_fields.filter(m => m !== "approval").length ? `<div class="err">Still missing: ${a.missing_fields.map(esc).join(", ")}</div>` : `<div class="note">Everything the application needs is already filled in from your verified records. We didn't ask you for anything twice.</div>`}
+${itemsHtml}${a.missing_fields.filter(m => m !== "approval").length ? `<div class="err">Still missing: ${a.missing_fields.map(esc).join(", ")}</div>` : `<div class="note">Everything else is filled in from your verified records. We only ask for what we do not have.</div>`}
 <label class="check"><input type="checkbox" id="approve"> <span>I approve submitting this application, and only this one.</span></label><div id="dmsg"></div>
 <div class="actions"><button class="primary" data-act="approve">Approve</button><button class="ghost" data-act="close">Cancel</button></div>`);
   },
   async approve(b) {
     if (!$("#approve").checked) return ($("#dmsg").innerHTML = `<div class="err" role="alert">Tick the box to approve.</div>`);
+    const items = {}; document.querySelectorAll("#dlg .item").forEach(i => { if (i.value.trim()) items[i.dataset.k] = i.value; });
+    if (Object.keys(items).length) { const q = await api("PUT", `applications/${S.pending.id}/items`, {items}); if (!q.ok) return ($("#dmsg").innerHTML = errBox(q)); }
     const r = await api("POST", `applications/${S.pending.id}/approve`, {approved: true, payload: S.pending.payload});
     if (!r.ok) return ($("#dmsg").innerHTML = errBox(r));
-    openDlg(`<h2 style="margin-top:0">Approved</h2><div class="note">${esc(r.data.note)}</div><div class="actions"><button class="primary" data-act="closego">Done</button></div>`);
+    openDlg(`<h2 style="margin-top:0">Approved</h2><div class="note">${esc(r.data.note)}</div>${CFG.demo ? `<p class="hint">Demo only: you can send this to the local mock portal. It is a test stand-in, not PU.</p><button class="ghost" data-act="mock" data-id="${S.pending.id}">Send to the mock portal</button><div id="mockmsg"></div>` : ""}<div class="actions"><button class="primary" data-act="closego">Done</button></div>`);
   },
   async pack(b) {  // guided mode: you submit on the university's official portal yourself
     const res = await fetch(`/api/v1/applications/${b.dataset.id}/datapack?format=${b.dataset.fmt}`, {headers: {Authorization: "Bearer " + S.token}});
     if (!res.ok) { const d = await res.json().catch(() => null); return openDlg(`${errBox({data: d})}<div class="actions"><button class="ghost" data-act="close">Close</button></div>`); }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await res.blob()); a.download = `application-${b.dataset.id}.${b.dataset.fmt}`; a.click(); URL.revokeObjectURL(a.href);
+  },
+  async mock(b) {  // demo only: the local mock portal; nothing is sent to PU
+    const r = await api("POST", `applications/${b.dataset.id}/mock-submit`);
+    $("#mockmsg").innerHTML = r.ok ? `<div class="note"><b>${esc(r.data.status_label)}</b><br>Mock reference ${esc(r.data.mock_submission.reference)}</div>` : errBox(r);
+    if (r.ok) b.remove();
   },
   async withdraw(b) { await api("POST", `applications/${b.dataset.id}/withdraw`); render(); },
   close() { $("#dlg").close(); },
