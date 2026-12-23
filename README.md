@@ -38,6 +38,16 @@ Not built yet: live submission to PU (needs PU's written permission; a demo-only
 
 ## Development
 
+First time only (Windows PowerShell, Python 3.13 or newer; CI uses 3.13):
+
+    git clone https://github.com/ahmedriaz0/Admission-copilot.git
+    cd Admission-copilot
+    python -m venv .venv                       # creates the virtual environment that dev.ps1 expects
+    .\.venv\Scripts\Activate.ps1               # activate it (if PowerShell blocks scripts: Set-ExecutionPolicy -Scope Process Bypass)
+    python -m pip install -r requirements.txt
+
+Then start the app (`dev.ps1` uses `.venv` itself, so activating is only needed for your own `python` commands):
+
     .\dev.ps1        # DJANGO_DEBUG=1 turns on DEMO_MODE: simulated identity, console SMS, on-screen OTP, placeholder catalog
 
 Tests: `python manage.py test` (CI runs them on PostgreSQL 16, see `.github/workflows/ci.yml`).
