@@ -28,6 +28,8 @@ class ConcurrentRateLimitTests(TransactionTestCase):
                     except OperationalError:
                         time.sleep(0.005)
                 results.append("gave up")
+            except Exception as e:  # any other failure must show in the result, not silently end the thread
+                results.append(f"error: {e!r}")
             finally:
                 connection.close()
 
@@ -38,9 +40,10 @@ class ConcurrentRateLimitTests(TransactionTestCase):
 
     def test_exactly_the_limit_gets_through_a_simultaneous_burst(self):
         r = self.burst("10.9.9.9")
-        self.assertEqual((r.count("ok"), r.count("limited"), r.count("gave up")), (5, 35, 0))
+        self.assertEqual((r.count("ok"), r.count("limited"), r.count("gave up")), (5, 35, 0), r)
         self.assertEqual(RateLimitBucket.objects.get().count, 5)
 
     def test_separate_clients_do_not_share_a_limit(self):
         for ip in ("10.8.0.1", "10.8.0.2"):
-            self.assertEqual(self.burst(ip, 10).count("ok"), 5)
+            r = self.burst(ip, 10)
+            self.assertEqual((r.count("ok"), r.count("limited"), len(r)), (5, 5, 10), r)
