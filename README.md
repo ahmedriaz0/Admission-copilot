@@ -3,6 +3,18 @@
 AI-assisted admission guidance for Pakistani students after Intermediate (FYDP-DIT, University of the Punjab).
 Django + PostgreSQL backend, REST API (`api/openapi.yaml`, served at `/api/docs/`), single-page client (`web/index.html`).
 
+## Scope and status
+
+The platform serves the University of the Punjab (PU) only (`settings.PLATFORM_UNIVERSITY`). Rows of any other university stay in the
+database but never reach the API, the UI or the chatbot.
+
+- **Built:** sign-up with consent and codes, result lookup, eligibility, chances and recommendations (once trained on real merits), the PU field check
+  with a form for missing items, explicit approval, the guided data pack (PDF and JSON), the retrieval-only chatbot, review queue, readiness check.
+- **Mocked (demo mode only, test data):** the PU adapter and a local mock portal (`applications/pu/`), the generic field list ("not PU's real form"),
+  simulated identity and SMS, the synthetic chance model and the placeholder PU programs. Mock submissions are always shown as
+  "Mock submission: nothing was sent to PU".
+- **Planned / not done:** live submission to PU (no permission), NADRA identity check, real merit data for several years, a language-model chatbot.
+
 ## Production
 
     cp .env.example .env        # fill in secrets; see comments in the file
@@ -22,7 +34,7 @@ What production needs that this repo cannot provide:
 | Real university data (D3.1) | `python manage.py import_catalog --dir <folder>` or admin > Universities > Import from CSV; see `catalog/csv_templates/GUIDE.md` | no programs are shown |
 
 Built: grounded chatbot in retrieval-only mode (D5; a language-model provider is not connected, see `docs/chatbot_providers.md`), guided-mode data pack (D6.3: PDF and JSON for submitting by hand), configurable recommendation weights with `manage.py recommend_sensitivity` (D4.2), per-subject gap-year plan (D4.3).
-Not built yet: automatic submission to any university (needs written permission), the calibrated chance model's real data (import merits for 15+ programs with 3+ years each), verified required-documents lists (`docs/proposal_required_documents.md`). See `docs/known_limits.md`.
+Not built yet: live submission to PU (needs PU's written permission; a demo-only adapter for a local mock portal exists, see `docs/known_limits.md`), the calibrated chance model's real data (import merits for 15+ programs with 3+ years each), verified required-documents lists (`docs/proposal_required_documents.md`). See `docs/known_limits.md`.
 
 ## Development
 

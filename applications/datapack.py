@@ -1,5 +1,5 @@
 """D6.3 guided-mode data pack: a pre-filled PDF and the same data as JSON, for the student to submit themselves on the university's
-official portal. Nothing here contacts a university. There is no per-university adapter (no written permission from any university).
+official portal. Nothing here contacts PU. There is no live PU adapter (no written permission from PU).
 
 The JSON is exactly the approved payload and must validate against schemas/application_input.schema.json before it is handed out.
 Fees and deadlines are printed only from catalog rows that carry a verified source; instructions are generic, because we hold no
@@ -119,7 +119,7 @@ def build_pdf(app):
     for i, s in enumerate(steps(prog), 1):
         el.append(Paragraph(f"{i}. {_t(s)}", body))
     el.append(Spacer(1, 4 * mm))
-    el.append(Paragraph("Admission Copilot gives guidance only. It is not part of any university and cannot guarantee admission. "
+    el.append(Paragraph("Admission Copilot gives guidance only. It is not part of the University of the Punjab and cannot guarantee admission. "
                         "If any detail above is wrong, correct it in the app before you apply.", small))
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=18 * mm, bottomMargin=18 * mm,

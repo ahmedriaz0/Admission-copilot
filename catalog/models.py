@@ -62,7 +62,7 @@ class University(Sourced):
     sector = models.CharField(max_length=10, choices=Sector)
     hec_recognised = models.BooleanField(default=False)
     hostel_available = models.BooleanField(default=False)
-    # Short names students use ("PU", "UET", "FAST"). Used by the chatbot to recognise the university; never shown as facts.
+    # Short names students use ("PU", "Punjab University"). Used by the chatbot to recognise the university; never shown as facts.
     aliases = models.JSONField(default=list, blank=True, help_text='List of short names, e.g. ["PU", "Punjab University"].')
     # Placeholder rows created by seed_demo. Only visible when DEMO_MODE is on; the importer never touches them.
     is_demo = models.BooleanField(default=False, editable=False)

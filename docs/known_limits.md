@@ -1,7 +1,7 @@
 # Known limits
 
 What the platform does not do, or does only partly, today. Read this before telling a student, a university or the panel what
-the platform guarantees. Each item says what it means in practice and what would close it.
+the platform guarantees. This platform serves the University of the Punjab (PU) only. Each item says what it means in practice and what would close it.
 
 ## Identity
 
@@ -76,8 +76,17 @@ The same key also keys the CNIC and mobile hashes stored in each application's s
 stored hash mismatch, so every approved application would be reported as stale (409 `payload_stale`) until it is withdrawn and re-made. A key
 rotation therefore needs a re-hash step for applications as well as the re-encryption tool.
 
-**No automatic submission.** Applications are approved and recorded; nothing is sent to a university. There is no PU adapter,
-and there will not be one without PU's written permission.
+**No live submission to PU.** Applications are approved and recorded; nothing is sent to PU. We have no permission from PU, so
+the platform never logs in to, scrapes or submits to PU's portal, and there is no code path that could.
+
+**The PU adapter is a mock.** `applications/pu/` holds a generic field list (labelled "not PU's real form"), an adapter and a local
+mock portal. They work only when `DEMO_MODE=1` and `PU_SUBMISSION_BACKEND=mock`, use test data, and the adapter's client refuses any
+host except this machine. A mock submission keeps the status `approved` and is always shown as "Mock submission: nothing was sent
+to PU". Real students use the guided data pack. *Closes when:* PU gives written permission and its real field list; then replace
+`applications/pu/requirements.py` and decide on a live adapter (a new decision, not a switch).
+
+**Real merit data is incomplete.** Per the team, only PU's official 2025 merits are available; 2024 and 2026 are missing. The chance
+model needs three years of merits per program, so chances stay off in production until the earlier years are found and verified.
 
 ## Chatbot, data pack and recommendations
 
@@ -85,7 +94,7 @@ and there will not be one without PU's written permission.
 "what documents do I need" until verified document lists exist (see `proposal_required_documents.md`). Masking of CNIC, phone, marks and similar
 numbers is heuristic. No language-model provider is connected; `CHATBOT_BACKEND=llm` returns 503 until one is chosen.
 
-**Guided-mode data pack is a helper, not a submission.** There is no per-university adapter and nothing is sent anywhere. The steps are
+**Guided-mode data pack is a helper, not a submission.** Nothing is sent anywhere. The pack also shows a check against the (mock) field list. The steps are
 generic because we hold no verified portal-specific instructions. The PDF prints Latin characters only (other characters show as `?`; the JSON
 is exact). The pack is refused if the student's records changed after approval. The stored application snapshot holds no CNIC or mobile number, only keyed hashes of them; the pack reads the numbers from the encrypted user record. Migration `applications.0002` removes the plain numbers from older rows and can be reversed only by copying the numbers back from the student's current record. Backups taken before it still contain them.
 

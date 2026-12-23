@@ -31,7 +31,7 @@ The code is a Django app in the GitHub repo `ahmedriaz0/Admission-copilot` (bran
 
 7. **A "data pack" for manual applications.** For approved applications, the student can download a PDF or JSON file with their details and results, plus step-by-step instructions for submitting on the university's own portal.
 
-8. **Documentation and tests.** There is a security checklist, a list of known limits, environment settings guidance, an Nginx config and a README. 208 automated tests pass, including checks that the live API matches the written API contract (`api/openapi.yaml`).
+8. **Documentation and tests.** There is a security checklist, a list of known limits, environment settings guidance, an Nginx config and a README. 222 automated tests pass locally, including checks that the live API matches the written API contract (`api/openapi.yaml`).
 
 9. **Continuous integration works on PostgreSQL 16.** The first GitHub runs failed because the server had no secrets, there was no gazette table, and one readiness check broke the database transaction. All three are fixed: CI now uses clearly fake, CI-only values, the tests build their own stand-in gazette tables, and the readiness checks and gazette lookups run in savepoints. GitHub Actions runs #9 and #10 both passed on PostgreSQL 16.
 
@@ -41,8 +41,8 @@ The code is a Django app in the GitHub repo `ahmedriaz0/Admission-copilot` (bran
 
 ## By the numbers
 
-- 208 automated tests, all passing locally, and the whole suite passes on PostgreSQL 16 in GitHub Actions.
-- The work is 9 feature commits plus the follow-up fixes, all on `main` and pushed.
+- 222 automated tests, all passing locally on SQLite. The last GitHub Actions run seen on PostgreSQL 16 (run #11) passed; the PU commits made since are not pushed, so they have not run on PostgreSQL yet.
+- The work is 9 feature commits plus follow-up fixes on `main`. The PU-only and mock-adapter commits are local and not pushed.
 
 ## What it does not do yet
 
@@ -50,7 +50,7 @@ The code is a Django app in the GitHub repo `ahmedriaz0/Admission-copilot` (bran
 - **No real university data yet.** The catalog needs real, sourced entries.
 - **Chances stay off** until enough real merits are imported (about 30 programs with 3 years, or 15 programs with 4 years, including 10 with the latest year) and the model is trained.
 - **The chatbot only looks things up.** It does not use an AI provider.
-- **No automatic submission** to any university. This is by design.
+- **No live submission to PU.** This is by design: there is no permission. A mock adapter and a local mock portal exist for demo mode only (see `docs/known_limits.md`).
 - **A guardian's CNIC is only checked for format.** It is not verified.
 - Gazette parsing depends on a separate project for father's name and per-subject marks.
 - **No key rotation tool.** Changing `FIELD_ENCRYPTION_KEY` would make stored CNICs, mobile numbers and result cards unreadable, and would make every stored application hash mismatch (all applications would look stale). A rotation needs a re-encryption and re-hash step that has not been built.

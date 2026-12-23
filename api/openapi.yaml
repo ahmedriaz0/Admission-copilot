@@ -612,7 +612,7 @@ paths:
             example: {approved: true, payload: {}}
       responses:
         '202':
-          description: Approved and recorded. Nothing is sent to any university; the student submits by hand using the data pack.
+          description: Approved and recorded. Nothing is sent to PU; the student submits by hand using the data pack.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Application'}
