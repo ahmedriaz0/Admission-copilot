@@ -722,8 +722,9 @@ def mock_submit(request, pk):
         raise ApiError(422, "not_approved", "Approve the application first.")
     if a.mock_ref:
         raise ApiError(422, "already_mock_submitted", "This application was already sent to the mock portal.")
+    # 127.0.0.1, not "localhost": avoids a slow IPv6 attempt first on Windows
     try:
-        ref = pu_adapter.submit(a, _payload(a.profile, a.program), request.scheme + "://" + request.get_host() + "/mock-pu", transport=pu_adapter.http_post)
+        ref = pu_adapter.submit(a, _payload(a.profile, a.program), f"{request.scheme}://127.0.0.1:{request.get_port()}/mock-pu", transport=pu_adapter.http_post)
     except pu_adapter.AdapterError as e:
         raise ApiError(e.status, e.code, str(e))
     a.mock_ref, a.mock_submitted_at, a.mode = ref, timezone.now(), "mock"
