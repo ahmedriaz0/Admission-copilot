@@ -18,6 +18,7 @@ from xml.sax.saxutils import escape
 
 from api.chatbot import _ok
 from . import payload
+from .pu import requirements as pu_req
 from .validation import validate_application_payload
 
 LEVEL_NAMES = {"matric_10": "Matric (Class 10)", "inter_1": "Intermediate Part-I", "inter_2": "Intermediate Part-II"}
@@ -108,7 +109,13 @@ def build_pdf(app):
         facts.append(("Source of these figures", f"{prog.source_url} (checked {prog.last_verified_date:%d %B %Y})"))
     else:
         facts.append(("Fees", "No verified figures on record. Check the official page."))
-    el += [table(facts, [45 * mm, 125 * mm]), Paragraph("4. Step by step", h)]
+    rows = pu_req.evaluate(prog, p, app.extra)
+    done = sum(r["status"] == "filled" for r in rows)
+    el += [table(facts, [45 * mm, 125 * mm]), Paragraph("4. Checked against the field list", h),
+           Paragraph(f"{done} of {len(rows)} items are filled. " + _t(pu_req.NOTICE) + " Check the portal's own form for the final list.", small),
+           table([(r["label"], r["value"] if r["value"] is not None and r["status"] == "filled" else
+                   ("on file" if r["status"] == "filled" else "MISSING")) for r in rows], [45 * mm, 125 * mm]),
+           Paragraph("5. Step by step", h)]
     for i, s in enumerate(steps(prog), 1):
         el.append(Paragraph(f"{i}. {_t(s)}", body))
     el.append(Spacer(1, 4 * mm))

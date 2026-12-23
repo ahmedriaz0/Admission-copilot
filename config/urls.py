@@ -13,6 +13,7 @@ REDOC = '<!doctype html><title>Admission Copilot API</title><redoc spec-url="/ap
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/", include("api.urls")),
+    path("mock-pu/", include("applications.pu.urls")),  # local mock portal; answers only in DEMO_MODE
     path("healthz", views.healthz),
     path("", lambda r: FileResponse(open(WEB / "index.html", "rb"), content_type="text/html")),
     path("api/openapi.yaml", lambda r: FileResponse(open(SPEC, "rb"), content_type="application/yaml")),

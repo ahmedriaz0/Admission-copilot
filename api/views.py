@@ -24,6 +24,7 @@ from accounts.models import ConsentLog, OtpChallenge, Profile, User, Verificatio
 from applications.models import Application, AuditTrail, Reminder, Shortlist
 from applications import datapack as datapack_mod
 from applications import payload
+from applications.pu import adapter as pu_adapter, requirements as pu_req
 from applications.validation import validate_application_payload
 from catalog.models import Program
 from results import gazette, storage
@@ -640,7 +641,9 @@ def _missing(payload):
 
 def _app_json(a, note=None):
     out = {"id": a.id, "program_id": a.program_id, "program": a.program.name, "university": a.program.university.name,
-           "status": a.status, "missing_fields": _missing(payload.full(a)), "payload": payload.full(a), "external_ref": a.external_ref}
+           "status": a.status, "missing_fields": _missing(payload.full(a)), "payload": payload.full(a), "external_ref": a.external_ref,
+           "mode": a.mode, "status_label": pu_adapter.MOCK_NOTE if a.mock_ref else a.status,
+           "mock_submission": {"reference": a.mock_ref, "at": a.mock_submitted_at.isoformat(), "note": pu_adapter.MOCK_NOTE} if a.mock_ref else None}
     if note:
         out["note"] = note
     return out
@@ -680,6 +683,56 @@ def application(request, pk):
     return _app_json(_own_app(request, pk))
 
 
+def _requirements_json(a):
+    rows = pu_req.evaluate(a.program, _payload(a.profile, a.program), a.extra)
+    return {"form": pu_req.FORM_NAME, "notice": pu_req.NOTICE, "fields": rows, "missing": pu_req.missing_keys(rows)}
+
+
+@endpoint("GET")
+def requirements(request, pk):
+    """What the application form needs, what is already filled from the student's records, and what is still missing."""
+    return _requirements_json(_own_app(request, pk))
+
+
+@endpoint("PUT")
+def set_items(request, pk):
+    """Answer only the items the profile does not hold."""
+    a = _own_app(request, pk)
+    if a.status not in ("draft", "awaiting_approval"):
+        raise ApiError(422, "invalid", f"Application is already {a.status}.")
+    items = request.json.get("items")
+    if not isinstance(items, dict) or not items:
+        raise ApiError(422, "invalid", "Validation failed.", fields={"items": ["Required."]})
+    errors = {k: [m] for k, v in items.items() if (m := pu_req.check_item(k, v))}
+    if errors:
+        raise ApiError(422, "invalid", "Validation failed.", fields=errors)
+    a.extra = {**a.extra, **{k: v.strip() for k, v in items.items()}}
+    a.save(update_fields=["extra"])
+    return _requirements_json(a)
+
+
+@endpoint("POST")
+def mock_submit(request, pk):
+    """DEMO ONLY: send an approved application to the local mock portal. Nothing is sent to PU."""
+    _guardian_gate(request.profile)
+    a = _own_app(request, pk)
+    if not pu_adapter.mock_enabled():
+        raise ApiError(403, "mock_disabled", "Mock submission is only available in demo mode.")
+    if a.status != "approved":
+        raise ApiError(422, "not_approved", "Approve the application first.")
+    if a.mock_ref:
+        raise ApiError(422, "already_mock_submitted", "This application was already sent to the mock portal.")
+    try:
+        ref = pu_adapter.submit(a, _payload(a.profile, a.program), request.scheme + "://" + request.get_host() + "/mock-pu", transport=pu_adapter.http_post)
+    except pu_adapter.AdapterError as e:
+        raise ApiError(e.status, e.code, str(e))
+    a.mock_ref, a.mock_submitted_at, a.mode = ref, timezone.now(), "mock"
+    a.save()
+    AuditTrail.objects.create(actor=request.user_obj, action="application.mock_submitted", object_type="application", object_id=str(a.pk),
+                              metadata={"program": a.program.name, "mock": True})
+    return _app_json(a, note=pu_adapter.MOCK_NOTE)
+
+
 @endpoint("POST")
 def approve_application(request, pk):
     _guardian_gate(request.profile)
@@ -692,6 +745,9 @@ def approve_application(request, pk):
     sent = {k: v for k, v in request.json.get("payload", {}).items() if k != "approval"}
     if sent != fresh:
         raise ApiError(422, "payload_mismatch", "The data you approved differs from your verified records. Reload and review again.")
+    missing = pu_req.missing_keys(pu_req.evaluate(a.program, fresh, a.extra))
+    if missing:
+        raise ApiError(422, "missing_items", "Some items are still missing. Fill them in before approving.", fields={"items": missing})
     now = timezone.now()
     fresh["approval"] = {"approved": True, "approved_at": now.isoformat()}
     try:
@@ -722,7 +778,7 @@ def datapack(request, pk):
         content = datapack_mod.to_json(a) if fmt == "json" else datapack_mod.build_pdf(a)
     except ValidationError as e:
         raise ApiError(422, "invalid", "Validation failed.", fields={"payload": e.messages})
-    if a.mode != "data_pack":
+    if a.mode != "data_pack" and not a.mock_ref:  # a mock submission keeps its own mode
         a.mode = "data_pack"
         a.save(update_fields=["mode"])
     AuditTrail.objects.create(actor=request.user_obj, action="application.datapack", object_type="application", object_id=str(a.pk),

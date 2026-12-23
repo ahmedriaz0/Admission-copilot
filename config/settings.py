@@ -43,6 +43,14 @@ DEMO_MODE = env_bool("DEMO_MODE", DEBUG)
 if DEMO_MODE and not DEBUG and not TESTING:
     raise RuntimeError("DEMO_MODE must not be enabled when DJANGO_DEBUG=0")
 
+# PU submission. There is no live value: we have no permission from PU, so nothing is ever sent to PU's portal.
+# "mock" talks to the local mock portal with test data and is allowed only in DEMO_MODE; real students use the guided data pack.
+PU_SUBMISSION_BACKEND = os.environ.get("PU_SUBMISSION_BACKEND", "mock" if DEMO_MODE else "disabled")  # disabled | mock
+if PU_SUBMISSION_BACKEND not in ("disabled", "mock"):
+    raise RuntimeError("PU_SUBMISSION_BACKEND must be 'disabled' or 'mock'; live submission does not exist")
+if PU_SUBMISSION_BACKEND == "mock" and not DEMO_MODE and not TESTING:
+    raise RuntimeError("PU_SUBMISSION_BACKEND=mock needs DEMO_MODE=1; mock submission must never run in production")
+
 SHOW_DEV_OTP = env_bool("SHOW_DEV_OTP", DEMO_MODE)  # returns the OTP in the API response; demo only
 ALLOW_UNVERIFIED_IDENTITY = env_bool("ALLOW_UNVERIFIED_IDENTITY", DEMO_MODE)  # lets unknown CNICs self-declare; demo only
 LOCKOUT_ENABLED = env_bool("LOCKOUT_ENABLED", not DEMO_MODE)  # E1: 3 failed CNIC tries, then 30 minutes

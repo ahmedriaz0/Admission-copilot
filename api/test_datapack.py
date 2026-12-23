@@ -16,6 +16,7 @@ from applications.validation import validate_application_payload
 from catalog.models import Program, University
 from results.models import BoardResult
 
+ITEMS = {"email": "test.student@example.com", "postal_address": "House 1, Test Street, Lahore", "domicile_district": "Lahore"}  # the answers the mock PU field list asks from the student (test data)
 H = {"HTTP_HOST": "localhost"}
 SRC = "https://fiction.edu.pk/admissions"
 CNIC, MOBILE = "3520212345671", "03001234567"
@@ -54,6 +55,7 @@ class DataPackTests(TestCase):
 
     def approved(self):
         a = self.call("post", "applications", {"program_id": self.prog.id}).json()
+        self.assertEqual(self.call("put", f"applications/{a['id']}/items", {"items": ITEMS}).status_code, 200)
         self.assertEqual(self.call("post", f"applications/{a['id']}/approve", {"approved": True, "payload": a["payload"]}).status_code, 202)
         return a["id"]
 
@@ -167,6 +169,7 @@ class DataPackTests(TestCase):
         a = self.call("post", "applications", {"program_id": self.prog.id}).json()  # draft/awaiting approval
         for secret in (CNIC, MOBILE, "3520212345671"[:5] + "-" + CNIC[5:12]):
             self.assertNotIn(secret, self.raw_payloads())
+        self.call("put", f"applications/{a['id']}/items", {"items": ITEMS})
         self.assertEqual(self.call("post", f"applications/{a['id']}/approve", {"approved": True, "payload": a["payload"]}).status_code, 202)
         stored = Application.objects.get(pk=a["id"]).payload
         self.assertNotIn("cnic", stored["applicant"])

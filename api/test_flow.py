@@ -70,6 +70,9 @@ class FlowTests(TestCase):
         s, a = self.call("post", "applications", {"program_id": nat["id"]}, tok)
         self.assertEqual((s, a["status"]), (201, "awaiting_approval"))
         self.assertEqual(self.call("post", f"applications/{a['id']}/approve", {"approved": False, "payload": a["payload"]}, tok)[0], 422)
+        s, r = self.call("post", f"applications/{a['id']}/approve", {"approved": True, "payload": a["payload"]}, tok)
+        self.assertEqual((s, r["code"], sorted(r["fields"]["items"])), (422, "missing_items", ["domicile_district", "email", "postal_address"]))
+        self.call("put", f"applications/{a['id']}/items", {"items": {"email": "test.student@example.com", "postal_address": "House 1, Test Street, Lahore", "domicile_district": "Lahore"}}, tok)
         bad = {**a["payload"], "applicant": {**a["payload"]["applicant"], "full_name": "Someone Else"}}
         self.assertEqual(self.call("post", f"applications/{a['id']}/approve", {"approved": True, "payload": bad}, tok)[1]["code"], "payload_mismatch")
         s, ok = self.call("post", f"applications/{a['id']}/approve", {"approved": True, "payload": a["payload"]}, tok)

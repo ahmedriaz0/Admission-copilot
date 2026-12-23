@@ -17,17 +17,21 @@ class Application(models.Model):
         WITHDRAWN = "withdrawn"
 
     class Mode(models.TextChoices):
-        AUTO = "auto"
-        DATA_PACK = "data_pack"  # D6.3 fallback
+        AUTO = "auto"  # not used: there is no automatic submission. Kept so old rows stay valid.
+        DATA_PACK = "data_pack"  # guided mode: the student submits on the official portal
+        MOCK = "mock"  # demo only: submitted to the local mock portal. Nothing was sent to PU.
 
     profile = models.ForeignKey("accounts.Profile", on_delete=models.CASCADE, related_name="applications")
     program = models.ForeignKey("catalog.Program", on_delete=models.PROTECT)
     status = models.CharField(max_length=20, choices=Status, default=Status.DRAFT)
-    mode = models.CharField(max_length=10, choices=Mode, default=Mode.AUTO)
+    mode = models.CharField(max_length=10, choices=Mode, default=Mode.DATA_PACK)
     payload = models.JSONField(default=dict)
     approved_at = models.DateTimeField(null=True, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     external_ref = models.CharField(max_length=100, blank=True)
+    extra = models.JSONField(default=dict, blank=True)  # answers to the items the profile does not hold (applications/pu/requirements.py)
+    mock_ref = models.CharField(max_length=60, blank=True)  # reference from the local mock portal; never a real PU reference
+    mock_submitted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def clean(self):
